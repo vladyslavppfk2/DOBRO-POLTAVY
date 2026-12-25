@@ -1,0 +1,58 @@
+@startuml
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam ArrowColor black
+skinparam ArrowFontSize 13
+skinparam roundCorner 4
+skinparam sequence {
+  ParticipantBackgroundColor white
+  ParticipantBorderColor black
+  LifeLineBorderColor black
+  LifeLineBackgroundColor white
+  ActorBackgroundColor white
+  ActorBorderColor black
+  GroupBackgroundColor white
+  GroupHeaderFontStyle plain
+  GroupHeaderFontSize 13
+}
+skinparam sequenceMessageAlign center
+skinparam sequenceGroupFontStyle plain
+hide footbox
+actor "Відвідувач" as V
+participant "Live" as L
+participant "Http" as H
+participant "Aggregator" as A
+participant "Source" as S
+participant "Web" as W
+participant "Pipeline" as P
+V -> L ++ : відкриває сторінку
+L -> H ++ : GET /api/events
+H ->> A ++ : refresh()
+H -> A : snapshot()
+A --> H : акції з кешу
+H --> L -- : JSON
+par збір із 13 джерел водночас
+  A -> S ++ : collect(ctx)
+  S -> W ++ : get(url)
+  W -> W : robots.txt,\nчерга
+  W --> S -- : HTML, RSS
+  S --> A -- : записи
+  loop для кожного запису
+    A -> P ++ : toEvent(source, item, ctx)
+    P -> A : read(url)
+    A --> P : текст новини
+    P --> A -- : акція або причина відмови
+  end
+  A -> A : save()
+else щосекунди, поки триває збір
+  L -> H ++ : GET /api/events
+  H -> A : snapshot()
+  A -> P : mergeEvents(events)
+  A --> H : акції, джерела
+  H --> L -- : JSON
+  L --> V : картки, календар
+end
+deactivate A
+deactivate L
+@enduml

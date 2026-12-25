@@ -1,0 +1,4 @@
+# У Windows файли .bat працюють надійно лише з рядками CRLF, тому лишаємо їх такими і в архіві з GitHub
+* text=auto
+*.bat text eol=crlf
+*.png binary

@@ -1,0 +1,43 @@
+@startwbs
+<style>
+wbsDiagram {
+  FontName Arial
+  FontSize 13
+  LineColor black
+  node {
+    BackgroundColor white
+    LineColor black
+    RoundCorner 4
+    Padding 5
+    Margin 4
+    MaximumWidth 130
+    HorizontalAlignment center
+  }
+  rootNode { FontStyle bold }
+}
+</style>
+* index.html
+** Шапка
+*** Збережені
+*** Тема
+** Перший екран
+*** Стан даних
+*** Показники
+*** Погода
+*** Календар
+** Фільтри
+*** Пошук
+*** Період
+*** Категорії
+** Результати
+*** Сортування
+*** Картки
+*** Список
+** Звідки ці акції
+*** Стан джерел
+** Вікно акції
+*** Подробиці
+*** Джерела
+*** Дії
+** Підвал
+@endwbs
