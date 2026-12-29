@@ -194,8 +194,12 @@ try:
             extra = q.evaluate('document.documentElement.scrollWidth - innerWidth')
             if extra > 0:
                 wide.append(f'{width}: +{extra}px')
+            # Мишкою рядок не погортаєш, тому жодна категорія не має ховатися за краєм
+            cut = q.evaluate("() => { const c = document.querySelector('#chips'); return c.scrollWidth - c.clientWidth }")
+            if cut > 0:
+                wide.append(f'{width}: категорії обрізано на {cut}px')
             q.context.close()
-        check('Немає горизонтального прокручування від 360 до 1440 px', not wide, ', '.join(wide))
+        check('Немає горизонтального прокручування від 360 до 1440 px, усі категорії видно', not wide, ', '.join(wide))
 
         # --- Доступність (axe-core) ---
         if AXE:

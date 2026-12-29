@@ -106,7 +106,7 @@ function unfit(source, item, title) {
   if (F.isDigest(title)) return 'огляд багатьох подій';
   // На збір можна донатити звідки завгодно, тому збори для Кременчука чи Лубен теж беремо
   if (!source.city && F.isElsewhere(title) && !(asksMoney(item, title) && F.isRegion(title) && !F.isFar(title))) return 'інше місто';
-  if (item.dated && !F.isGathering(title) && !F.isVictim(title) && !F.isGoal(title)) return 'допис не про захід';
+  if (item.dated && ((!F.isGathering(title) && !F.isVictim(title) && !F.isGoal(title)) || F.isDone(title))) return 'допис не про захід';
   return '';
 }
 // Збір чи новина про чиюсь біду, у якій можуть бути реквізити
@@ -137,7 +137,8 @@ const bySchedule = (days) => ({
 const LASTING = /відкри|запрацю|старту|розпоч|почн|ярмар|резиденц|виставк|містечк/iu;
 const WORKING = /(?<!\p{L})(?:працю|діє|діятим|трива|чекатим|прийматим)\p{L}*/iu;
 function closing(text, from) {
-  const days = text.split(/\n|(?<=[.!?])\s+/).filter((s) => WORKING.test(s) && !/збір|заяв|реєстр|квит/iu.test(s)).flatMap((s) => findDates(s, from));
+  const said = (s) => (WORKING.test(s) || /^до\s+\d/iu.test(s)) && !/збір|заяв|реєстр|квит/iu.test(s);
+  const days = text.split(/\n|(?<=[.!?])\s+/).filter(said).flatMap((s) => findDates(s, from));
   return days.filter((d) => /^(?:until|range)$/.test(d.kind)).map((d) => d.end || d.start).filter((d) => d > from).sort().pop();
 }
 
@@ -178,9 +179,14 @@ function moment({ item, title, text, said, today, need }) {
   // «5 та 12 грудня з 14:00 до 16:00» — одна акція на два дні
   const days = ((when && when.days) || []).filter((d) => d >= said);
   if (days.length > 1) return bySchedule(days.map((start) => ({ ...when, start })));
+  // «Триває зимова казка… до 7 грудня та з 12 по 13 грудня»: почалося ще до новини
+  const open = when && /(?<!\p{L})(?:триває|працює|діє)(?!\p{L})/iu.test(title) && closing(text, said);
+  if (open) return timing({ kind: 'until', start: open }, said);
   const end = when && /^(?:since|day)$/.test(when.kind) && LASTING.test(title) && closing(text, when.start);
   if (end) return timing({ ...when, kind: 'range', end, timeEnd: undefined }, said);
-  if (when) return timing(when, said);
+  // Резиденцію Миколая закривають після свята, навіть якщо дату не назвали
+  const feast = when && when.kind === 'since' && /Микола[йяюєї]/u.test(title) && `${when.start.slice(0, 4)}-12-19`;
+  if (when) return { ...timing(when, said), ...(feast > when.start && { season: feast }) };
   const stale = said < T.addDays(today, -keepUndated(title));
   if (stale && F.isRaffle(title)) return { ...past(said), undated: true };
   return stale ? null : { start: `${said}T00:00`, undated: true, ...(!need && season(title, text, said)) };
@@ -235,7 +241,7 @@ async function toEvent(source, item, ctx) {
       if (!text && !F.isCharity(title)) return failed;
     }
   }
-  why = unfit(source, item, title);
+  why = unfit(source, item, title) || (F.isProgram(title, text) && 'програма для учасників, а не акція');
   if (why) return { why };
   const pay = F.accounts([text, ...jars].join('\n'));
   const transfer = pay.length > 0 || F.byTransfer(text);
@@ -422,17 +428,18 @@ function sameEvent(a, b) {
   const both = (test) => test(a.title) && test(b.title);
   const [here, there] = [a, b].map((e) => (/^(?:м\.\s*)?Полтава$/iu.test(e.venue) ? '' : e.venue)); // «Полтава» місця не уточнює
   const otherHour = hourOf(a) && hourOf(b) && hourOf(a) !== hourOf(b);
-  const otherPlace = here && there && here !== there;
+  const samePlace = here && there && (here.includes(there) || there.includes(here)); // «Соборний майдан» і «Соборний майдан, 1»
+  const otherPlace = here && there && !samePlace;
   const clash = otherHour || otherPlace;
 
   // Допис каналу перелічує кілька тренінгів, а в афіші кожен окремо — це той самий захід
   if (common && ((a.slots || []).includes(b.start) || (b.slots || []).includes(a.start))) return true;
-  // Той самий час початку й два спільні слова в назвах, або всі слова однієї назви є в описі другої новини
+  // Той самий час початку і те саме місце чи два спільні слова в назвах, або всі слова однієї назви є в описі другої новини
   const told = (one, other) => { const w = [...words(one.title)]; return w.length > 1 && w.every((x) => words(`${other.title} ${other.summary}`).has(x)); };
   // «Теплий вечір» і «Теплий квартирник» о 18:00: в обох описах та сама школа «…»
   const inside = (e) => names(`${e.title} ${e.summary}`);
   const alike = () => common >= 2 || told(a, b) || told(b, a) || (common && inside(a).some((n) => inside(b).includes(n)));
-  if (!raffles && both(F.isGathering) && hourOf(a) && hourOf(a) === hourOf(b) && !clash && alike()) return true;
+  if (!raffles && both(F.isGathering) && hourOf(a) && hourOf(a) === hourOf(b) && !clash && (samePlace || alike())) return true;
   // «26 грудня відбудеться забіг Звіздарів» і «Полтава долучилася до забігу Звіздарів»: коротша назва вся є в довшій.
   // Місце можуть назвати по-різному, «Соборний майдан» і «кав’ярня «Затишок», але тоді цей заклад має бути в обох новинах
   const named = common >= 2 && (a.quoted || []).some((n) => (b.quoted || []).includes(n));

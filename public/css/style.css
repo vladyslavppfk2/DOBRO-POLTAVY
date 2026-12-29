@@ -407,6 +407,14 @@ button.d:hover { background: color-mix(in srgb, var(--st-red) 18%, transparent);
 .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); opacity: 1; }
 .chip[aria-pressed="true"] .n { color: inherit; opacity: .75; }
 .chip[aria-pressed="true"] .x { color: inherit; }
+/* Пальцем рядок гортають, а мишкою — ні, тому там видно всі категорії одразу: трохи щільніше, а якщо не вміщаються — у два рядки */
+@media (min-width: 700px), (hover: hover) and (pointer: fine) {
+  .chips, .seg { flex-wrap: wrap; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .chips { gap: 6px; }
+  .chip { gap: 6px; padding: 0 10px; }
+}
 
 .tools { display: flex; gap: 8px; flex: none; }
 .sel select {
