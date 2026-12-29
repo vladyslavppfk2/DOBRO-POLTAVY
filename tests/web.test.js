@@ -71,5 +71,8 @@ describe('Завантаження сторінок', () => {
     const w = web(() => { throw Object.assign(new Error('t'), { name: 'TimeoutError' }); });
     for (let i = 0; i < 6; i++) await assert.rejects(w.get(`https://a.test/${i}`), /не відповідає/);
     assert.equal(w.seen.length, 3);
+    w.forgive(); // друга спроба наприкінці збору: просимо сайт ще раз
+    await assert.rejects(w.get('https://a.test/7'), /не відповідає/);
+    assert.equal(w.seen.length, 5);
   });
 });

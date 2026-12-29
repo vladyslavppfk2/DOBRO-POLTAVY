@@ -2,6 +2,7 @@
  * HTTP-сервер: віддає сторінку з папки public і живі дані.
  *   GET  /api/events  — акції, стан джерел і час оновлення (застарілі дані починають оновлюватися у фоні)
  *   POST /api/refresh — зібрати заново зараз
+ *   GET  /api/check   — записи, схожі на акції, але відхилені, і причина: чому новини немає на сторінці
  */
 const fs = require('node:fs');
 const http = require('node:http');
@@ -48,6 +49,7 @@ function createServer(aggregator) {
       const started = aggregator.refresh({ force: true }) !== null;
       return send(res, started ? 202 : 200, { started, ...aggregator.snapshot() });
     }
+    if (pathname === '/api/check' && req.method === 'GET') return send(res, 200, aggregator.rejected());
     if (pathname.startsWith('/api/')) return send(res, 404, { error: 'Не знайдено' });
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'Метод не підтримується' });
     return sendFile(res, pathname);

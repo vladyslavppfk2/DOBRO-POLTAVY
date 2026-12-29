@@ -6,7 +6,7 @@ const zlib = require('node:zlib');
 
 const AGENT = 'Mozilla/5.0 (compatible; DobroPoltavyBot/1.0; student project)';
 const BOT = 'dobropoltavybot';
-const TIMEOUT = 15e3;
+const TIMEOUT = 20e3;
 const PER_HOST = 2;
 const GAP = 150;                 // мс між початками запитів до одного сайту
 const MAX_SIZE = 4 * 1024 * 1024;
@@ -19,12 +19,14 @@ function explain(err) {
   if (err instanceof WebError) return err;
   const code = err.cause?.code || err.code || '';
   let text = 'не вдалося завантажити сторінку';
-  if (err.name === 'TimeoutError' || err.name === 'AbortError' || /TIMEOUT/.test(code)) text = 'сайт не відповідає понад 15 секунд';
+  if (err.name === 'TimeoutError' || err.name === 'AbortError' || /TIMEOUT|TIMEDOUT/.test(code)) text = `сайт не відповідає понад ${TIMEOUT / 1000} секунд`;
   else if (/ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH/.test(code)) text = 'немає зв’язку із сайтом';
   else if (/ECONNREFUSED|ECONNRESET|UND_ERR_SOCKET|EPIPE/.test(code)) text = 'сайт розірвав з’єднання';
   else if (/CERT|SELF_SIGNED|UNABLE_TO|ERR_TLS|ERR_SSL/.test(code)) text = 'проблема з сертифікатом сайту';
   return Object.assign(new WebError(text), { retry: !/CERT|SELF_SIGNED|UNABLE_TO/.test(code), code });
 }
+// Чи варто спробувати ще раз трохи згодом: сайт не відповів, а не відмовив
+const isTemporary = (err) => Boolean(err.retry) || err.status === 429;
 const HTTP_TEXT = { 401: 'сайт вимагає входу', 403: 'сайт відмовив у доступі', 404: 'сторінку не знайдено', 429: 'сайт просить зачекати' };
 
 /* ---------- robots.txt ---------- */
@@ -76,7 +78,7 @@ function decode(buf, type) {
 }
 
 /* ---------- Клієнт ---------- */
-function createWeb({ fetch: doFetch = globalThis.fetch, clock = Date.now, gap = GAP, log = () => {} } = {}) {
+function createWeb({ fetch: doFetch = globalThis.fetch, clock = Date.now, gap = GAP, timeout = TIMEOUT, log = () => {} } = {}) {
   const pages = new Map();   // адреса → { time, body }
   const robots = new Map();  // сайт → { time, rules }
   const hosts = new Map();   // сайт → { active, last, queue }
@@ -84,7 +86,7 @@ function createWeb({ fetch: doFetch = globalThis.fetch, clock = Date.now, gap = 
   async function request(url) {
     const res = await doFetch(url, {
       redirect: 'follow',
-      signal: AbortSignal.timeout(TIMEOUT),
+      signal: AbortSignal.timeout(timeout),
       headers: { 'user-agent': AGENT, accept: 'text/html,application/rss+xml,application/xml;q=0.9,*/*;q=0.5', 'accept-language': 'uk,en;q=0.3' }
     });
     if (!res.ok) {
@@ -158,7 +160,11 @@ function createWeb({ fetch: doFetch = globalThis.fetch, clock = Date.now, gap = 
   function tidy(maxAge = 7 * DAY) {
     for (const [url, p] of pages) if (clock() - p.time > maxAge) pages.delete(url);
   }
-  return { get, tidy };
+  // Друга спроба: сайтам, які щойно не відповіли, знову даємо шанс
+  function forgive() {
+    for (const h of hosts.values()) h.fails = 0;
+  }
+  return { get, tidy, forgive };
 }
 
-module.exports = { createWeb, parseRobots, WebError };
+module.exports = { createWeb, parseRobots, isTemporary, WebError };

@@ -7,12 +7,12 @@ const cheerio = require('cheerio');
 const all = require('./sources');
 const { createWeb } = require('./web');
 const { createAggregator } = require('./aggregator');
-const { charityScore, isInvite } = require('./facts');
+const { isDoubtful } = require('./pipeline');
 const { posts } = require('./telegram');
 
 const requests = [];
 const items = {};   // джерело → записи до відбору
-const rejected = []; // записи, які не стали акціями
+const refused = new Map(); // адреса → запис, який не став акцією. Після другої спроби лишається остання причина
 const pages = {};   // джерело → завантажені сторінки
 const readable = (url) => { try { return decodeURI(url); } catch { return url; } };
 
@@ -40,19 +40,19 @@ function linksOf(html) {
 // Записи з усього списку, а не лише з початку: у ЗМІСТу спершу йдуть збори, а новини — далі
 const sample = (list, n) => list.filter((_, i) => i % Math.ceil(list.length / n) === 0);
 const reason = (why) => why.replace(/\s*\(.*$|:.*$/, '');
-// Ці причини однозначні. Решту варто переглянути: чи не відкинуто справжню акцію
-const CLEAR = /^(?:немає благодійних слів|давня публікація|давно минула|збір завершено|інша область)/;
 const dateOf = (x) => (x.when ? `${x.when.start}${x.when.end ? `..${x.when.end}` : ''}${x.when.time ? ` ${x.when.time}` : ''}` : x.published || 'без дати');
 
 const aggregator = createAggregator({
   sources,
   web: createWeb({ log: (r) => requests.push(r) }),
   onError: (source, err) => console.error(`[${source.name}]`, err),
-  onReject: (source, item, why) => rejected.push({ source, item, why })
+  onReject: (source, item, why) => refused.set(`${source.id} ${item.url}`, { source, item, why })
 });
 
 aggregator.refresh({ force: true }).then(() => {
   const s = aggregator.snapshot();
+  const taken = new Set(s.events.flatMap((e) => e.sources.map((x) => x.url)));
+  const rejected = [...refused.values()].filter((r) => !taken.has(r.item.url));
   console.log(`Перевірка ${s.sources[0].checked}, Node.js ${process.versions.node}\n\nДЖЕРЕЛА`);
   for (const x of s.sources) {
     console.log(`${x.state === 'ok' ? 'так' : 'НІ '}  ${x.name}: записів ${x.seen}, акцій ${x.found}${x.error ? `. ${x.error}` : ''}`);
@@ -73,7 +73,7 @@ aggregator.refresh({ force: true }).then(() => {
   }
 
   // Лише ті, де є благодійні слова або сторінку читали повністю: за ними видно, чи не відкинуто зайвого
-  const doubtful = rejected.filter(({ item, why }) => !CLEAR.test(why) && (item.must || item.aid || isInvite(item.title) || charityScore(item.title, item.lead) > 0));
+  const doubtful = rejected.filter(({ item, why }) => isDoubtful(item, why));
   console.log(`\nСХОЖІ НА АКЦІЇ, АЛЕ ВІДХИЛЕНІ (${doubtful.length})`);
   for (const { source, item, why } of doubtful) console.log(`  ${source.name}: ${item.title.slice(0, 120)}\n      → ${why}`);
 

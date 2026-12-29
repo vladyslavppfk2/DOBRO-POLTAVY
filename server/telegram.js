@@ -2,9 +2,8 @@
  * Відкриті телеграм-канали. t.me/s/<канал> — звичайна веб-сторінка з дописами, для неї не потрібні ні вхід, ні ключ.
  * Параметр ?q= шукає по всьому каналу: один запит дає двадцять останніх дописів зі словом «збір» за кілька місяців.
  */
-const cheerio = require('cheerio');
-const { paragraphs } = require('./html');
-const { clean, webUrl } = require('./text');
+const { load, paragraphs } = require('./html');
+const { clean, webUrl, isJar } = require('./text');
 const { kyiv } = require('./time');
 const F = require('./facts');
 
@@ -16,7 +15,7 @@ const tidy = (line) => clean(line.replace(EMOJI, ' ')).replace(/^[\s•▪|*–-
 
 // [{ url, published, lines, links }]
 function posts(html) {
-  const $ = cheerio.load(html);
+  const $ = load(html);
   return $('[data-post]').toArray().map((el) => {
     // Без цитати, на яку відповідають. dir=auto — запасна ознака, якщо класи зміняться
     const own = (selector) => $(el).find(selector).filter((_, x) => !$(x).closest('.tgme_widget_message_reply').length).last();
@@ -38,10 +37,12 @@ const SENTENCE = /(?<=[.!?…])(?<!(?<!\p{L})(?:вул|просп|пров|бу�
 const sentences = (lines) => lines.flatMap((l) => l.split(SENTENCE)).map((s) => s.trim()).filter(Boolean);
 
 const TERMS = /^(?:вхід|вартість|участь|ціна|внесок|донат\s+від|\d)/iu; // умови участі — не назва
-// Зазвичай це перше речення. Якщо воно ні про що («Друзі, маємо новину!»), беремо те, де сказано про збір чи захід
+const HOST = /^(?:тож |тому )?(?:запрошуємо|чекаємо|приходьте|влаштовуємо|проводимо)(?!\p{L})/iu; // «Запрошуємо на тренінг…» після довгого вступу
+// Зазвичай це перше речення. Якщо воно ні про що («Друзі, маємо новину!»), беремо друге чи третє, де сказано про збір.
+// Далі в дописі трапляються вже інші заклики, тому там шукаємо лише запрошення
 function headline(lines) {
-  const list = sentences(lines).slice(0, 8);
-  const value = (s, i) => F.charityScore(s) + (F.isInvite(s) || F.isAppeal(s) || F.isEvent(s) ? 1.5 : 0) - i * 0.7 - (s.length < 25 ? 3 : 0) - (s.length > 170 ? 1.5 : 0) - (TERMS.test(s) ? 4 : 0);
+  const list = sentences(lines).slice(0, 8).filter((s, i) => i < 3 || HOST.test(s));
+  const value = (s, i) => F.charityScore(s) + (F.isInvite(s) || F.isAppeal(s) || F.isEvent(s) ? 1.5 : 0) + (HOST.test(s) ? 2.5 : 0) - i * 0.7 - (s.length < 25 ? 3 : 0) - (s.length > 170 ? 1.5 : 0) - (TERMS.test(s) ? 4 : 0);
   const [first = ''] = list;
   if (first.length >= 25 && value(first, 0) >= 1.5) return trimEnd(first);
   const best = list.map((s, i) => [value(s, i), s]).sort((a, b) => b[0] - a[0])[0];
@@ -65,7 +66,7 @@ function lotOf(lines) {
   // «Guinness до чаю?» — лише зачин, сам приз названо в наступному реченні
   const teaser = /[?…]$/.test(first) || first.length < 20;
   const prize = teaser && more[0] && more[0].length < 130 ? `${first} ${more.shift()}` : first;
-  const name = trimEnd(prize).replace(/^[А-ЯІЇЄҐ](?=[а-яіїєґ])/u, (c) => c.toLowerCase());
+  const name = trimEnd(prize).replace(/^розігруємо\s+/iu, '').replace(/^[А-ЯІЇЄҐ](?=[а-яіїєґ])/u, (c) => c.toLowerCase());
   return { lot: Number(m[1]), title: `Розіграш за донат: ${name || `лот №${m[1]}`}`, about: more.join(' ') };
 }
 
@@ -82,13 +83,14 @@ async function channel({ page }, name, { words = WORDS, site = null, read = fals
     if (links.length > 2 || DIGEST.test(post.lines[0])) return [];
     const [link] = links;
     const text = post.lines.join('\n');
+    const jars = post.links.filter(isJar);
     const lot = lotOf(post.lines);
     if (lot) return [{ ...lot, published: post.published, url: post.url, text, online: true }];
     // Допис із посиланням на новину видання починається з її заголовка
     const [first] = sentences(post.lines);
-    const item = { title: link && first.length >= 25 ? trimEnd(first) : headline(post.lines), published: post.published };
+    const item = { title: link && first.length >= 25 ? trimEnd(first) : headline(post.lines), published: post.published, jars };
     return [link && read ? { ...item, url: link, lead: text, retitle: true } : { ...item, url: link || post.url, text }];
   });
 }
 
-module.exports = { channel, posts, headline, lotOf };
+module.exports = { WORDS, channel, posts, headline, lotOf };

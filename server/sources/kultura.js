@@ -12,7 +12,14 @@ const MAX_PAGES = 4;
 async function events({ page, today }) {
   const out = [];
   for (let p = 1; p <= MAX_PAGES; p++) {
-    const list = cards(await page(`${HOME}/events${p > 1 ? `?page=${p}` : ''}`), HOME, /^\/events\/[^/]+$/)
+    let html;
+    try {
+      html = await page(`${HOME}/events${p > 1 ? `?page=${p}` : ''}`);
+    } catch (err) {
+      if (p === 1) throw err;
+      break; // першу сторінку вже маємо
+    }
+    const list = cards(html, HOME, /^\/events\/[^/]+$/)
       .map((c) => ({ ...c, when: datesOf(c, today)[0] }))
       .filter((c) => c.when);
     out.push(...list.map((c) => ({ title: c.title, url: c.url, lead: leadOf(c), when: c.when, must: true })));

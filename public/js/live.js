@@ -48,7 +48,7 @@
     if (s.state === 'wait') text = 'чекає на перевірку';
     else if (s.state === 'run') text = 'перевіряємо…';
     else if (s.state === 'error') text = U.esc(s.error) + (s.found ? `; показано попередні: ${s.found}` : '');
-    else text = `<b>${nEvents(s.found)}</b> з ${nRecords(s.seen)}`;
+    else text = `<b>${nEvents(s.found)}</b> з ${nRecords(s.seen)}${s.missed ? `<br>не відкрилося сторінок: ${s.missed}` : ''}`;
     return `
       <li class="so so-${s.state}">
         <span class="x" aria-hidden="true"></span>

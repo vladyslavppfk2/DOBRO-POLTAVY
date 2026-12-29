@@ -32,6 +32,9 @@ describe('Картки списку: розмітка різна, результ
     const html = `<div class="n"><h2><a href="/news/a">Благодійний ярмарок...</a></h2><a href="/news/a">Благодійний ярмарок у парку</a></div>
       <div class="n"><a href="/news/b"><time>22 грудня, 19:57</time></a><a href="/news/b">Вистава</a></div>`;
     assert.deepEqual(brief(cards(html, BASE, ITEM)), want);
+    // Повна назва буває і в підказці до посилання чи в підписі до фото
+    const hint = '<div><h2><a href="/news/a" title="Благодійний ярмарок у парку">Благодійний яр...</a></h2></div><div><img src="1.jpg" alt="Вистава"><h2><a href="/news/b">Вистава</a></h2></div>';
+    assert.deepEqual(brief(cards(hint, BASE, ITEM)), want);
   });
   test('чужі сайти, небезпечні адреси й розділи меню не потрапляють', () => {
     const html = '<a href="https://other.test/news/a">Чужа новина сайту</a><a href="javascript:alert(1)">Натисни мене</a><a href="/about">Про нас</a>';
@@ -57,6 +60,12 @@ describe('Стаття', () => {
     const a = article('<main><h1>Т</h1><div class="t">Анна Коваль 19 грудня 2026, 12:00 0<br>Триває благодійний розіграш для військових.<br>26 грудня 2026, 18:00<br>Допомога 19 грудня 2026, 12:00</div></main>', '2026-12-23T12:00');
     assert.equal(a.published, '2026-12-19T12:00');
     assert.equal(a.text, 'Триває благодійний розіграш для військових.\n26 грудня 2026, 18:00');
+    // Незакритий значок, тег у коментарі й власний елемент не тягнуть за собою текст
+    const odd = article('<main><h1>Т</h1><svg class="i"/><!-- <script> --><svg-icon></svg-icon><p>Перший абзац новини про благодійний ярмарок.</p><script>var a = "<!--";</script><p>Другий абзац новини, уже після скрипта.</p><svg><path/></svg></main>');
+    assert.equal(odd.text, 'Перший абзац новини про благодійний ярмарок.\nДругий абзац новини, уже після скрипта.');
+    // Ім’я автора впритул до дати й назва в самому тексті; посилання на банку збору запам’ятовуємо окремо
+    const b = article('<main><h1>Назва новини</h1><div><b>Олена Верховинська</b><time>19 грудня 2026, 12:00</time></div><p>Рідні відкрили збір, допомогти можна <a href="https://send.monobank.ua/jar/5prYkladKH">за посиланням</a>.</p></main>', '2026-12-23T12:00');
+    assert.deepEqual([b.published, b.text, b.jars], ['2026-12-19T12:00', 'Рідні відкрили збір, допомогти можна за посиланням.', ['https://send.monobank.ua/jar/5prYkladKH']]);
   });
 });
 

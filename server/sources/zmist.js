@@ -3,13 +3,15 @@
  *  — «Збори» (/crowdfundings/): картка має статус «Триває Збір» або «Реалізовано», зібрану суму, відсоток і дату,
  *    а на сторінці відкритого збору є ще мета, скільки часу лишилося й чи приймають зараз донати;
  *  — рубрика «Допомога»: збори для постраждалих і хворих за останні два місяці;
+ *  — «Афіша»: тренінги, лекції й концерти, про які пишуть приблизно за десять днів;
  *  — останні новини (/news/latest/): близько 75 заголовків за п’ять днів;
  *  — телеграм-канал редакції: пошук у ньому знаходить давніші новини про збори, посилання ведуть на сайт.
  */
 const cheerio = require('cheerio');
-const { cards, article, stripTags } = require('../html');
-const { channel } = require('../telegram');
+const { CUT, cards, article, stripTags } = require('../html');
+const { WORDS, channel } = require('../telegram');
 const { clean, snippet } = require('../text');
+const { findDates } = require('../dates');
 const { summary } = require('../facts');
 const T = require('../time');
 const { allOf, unique, stampOf, leadOf } = require('./common');
@@ -46,7 +48,7 @@ function panel(html, today) {
 async function fundraiser(card, { page, today, remember }) {
   const text = card.pieces.join(' ');
   const open = /триває\s+збір/iu.test(text);
-  const cut = /(?:…|\.{3})$/.test(card.title); // довгу назву в списку обрізано
+  const cut = CUT.test(card.title); // довгу назву в списку обрізано
   const fund = { open, raised: Math.round(number(RAISED.exec(text))), percent: number(PERCENT.exec(text)) };
   let { title } = card;
   try {
@@ -67,30 +69,44 @@ async function fundraisers(ctx) {
   return Promise.all(list.map((card) => fundraiser(card, ctx)));
 }
 
-// Перелік новин у рубриці сайт довантажує скриптом, тому беремо їх із WordPress REST API: одразу з датою й повним текстом
-const AID = `${HOME}/wp-json/wp/v2/posts?categories=77&per_page=30`; // 77 — номер рубрики «Допомога»
+// Переліки в рубриці й афіші сайт довантажує скриптом, тому беремо їх із WordPress REST API: одразу з датою й повним текстом
+const API = `${HOME}/wp-json/wp/v2`;
+const entry = (post) => {
+  const [title, lead, text] = [post.title, post.excerpt, post.content].map((x) => stripTags(x?.rendered));
+  return { title, url: post.link, published: post.date.slice(0, 16), text: `${lead}\n${text}`.trim() };
+};
 async function aid({ page }) {
-  return JSON.parse(await page(AID)).map((post) => {
-    const [title, lead, text] = [post.title, post.excerpt, post.content].map((x) => stripTags(x.rendered));
-    return { title, url: post.link, published: post.date.slice(0, 16), text: `${lead}\n${text}`, aid: true };
+  return JSON.parse(await page(`${API}/posts?categories=77&per_page=30`)).map((post) => ({ ...entry(post), aid: true })); // 77 — номер рубрики «Допомога»
+}
+async function events({ page }) {
+  return JSON.parse(await page(`${API}/events?per_page=15`)).map((post) => {
+    const item = entry(post);
+    const { event_date: day, event_time: time } = post.acf || {}; // «20 Грудня», «10:00»
+    const [when] = findDates(`${day || ''} ${time || ''}`, T.dayOf(item.published));
+    return { ...item, ...(when && { when }) };
   });
 }
 
+// Довгі заголовки в переліку новин обрізано: «Полтавець збирає 50 тисяч гривень...». Про збір чи захід тоді видно з адреси
+const SLUG = /zbir(?!n)|zbyra|donat|donor|blagodij|dopomo|pidtrym|likuvan|rozigr|aukczion|yarmar|konczert|zabig|trening|majster|volonter|zaprosh|doluch|potrebu/;
 async function news({ page }) {
-  return cards(await page(`${HOME}/news/latest/`), HOME, /^\/news\/(?!latest\/?$)[^/]+\/?$/)
-    .map((c) => ({ title: c.title, url: c.url, lead: leadOf(c) })); // дату публікації дасть сторінка новини
+  return cards(await page(`${HOME}/news/latest/`), HOME, /^\/news\/(?!latest\/?$)[^/]+\/?$/).map((c) => ({
+    title: c.title, url: c.url, lead: leadOf(c), // дату публікації дасть сторінка новини
+    ...(CUT.test(c.title) && { retitle: true, must: SLUG.test(c.url) })
+  }));
 }
 
 module.exports = {
   id: 'zmist',
   name: 'ЗМІСТ',
   url: `${HOME}/crowdfundings/`,
-  what: 'збори із сумами, рубрика «Допомога», новини сайту й телеграм-каналу',
+  what: 'збори із сумами, рубрика «Допомога», афіша, новини сайту й телеграм-каналу',
   feed: true,
   collect: async (ctx) => unique(await allOf([
     fundraisers(ctx),
     aid(ctx),
-    channel(ctx, 'pl_zmist', { site: /^https:\/\/zmist\.pl\.ua\/news\/[^/]+\/?$/, read: true }),
+    events(ctx),
+    channel(ctx, 'pl_zmist', { words: [...WORDS, 'допомогти'], site: /^https:\/\/zmist\.pl\.ua\/news\/(?:events\/)?[^/]+\/?$/, read: true }),
     news(ctx)
   ]))
 };

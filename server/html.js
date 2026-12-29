@@ -7,7 +7,7 @@
  *  — у статтях обираємо блок, у якому зібрано найбільше тексту абзаців.
  */
 const cheerio = require('cheerio');
-const { clean, webUrl } = require('./text');
+const { clean, webUrl, isJar } = require('./text');
 const { kyiv } = require('./time');
 const { findDates } = require('./dates');
 
@@ -45,28 +45,35 @@ function paragraphs(node) {
 /* ---------- Списки ---------- */
 // Службові написи: «Купити квитки», «Вчора, 18:00», «0». Перша літера в «Cьогодні» на деяких сайтах латинська
 const NOISE = /^(?:(?:купити|квитки|залишилось|детальніше|докладніше|читати|більше|далі|поділитися)(?:\s+\p{L}+){0,2}|(?:[сc]ьогодні|вчора|завтра)?[\d\s:.,/–-]*|\d{1,2}\s+\p{L}+(?:,?\s+\d{4})?(?:\s*року)?(?:,?\s*\d{1,2}:\d{2})?|топ|new)$/iu;
+// Скрипти, стилі й векторні значки викидаємо ще до розбору: тексту там немає, а процесор вони займають.
+// Коментарі пропускаємо цілими, щоб тег усередині коментаря не потягнув за собою решту сторінки
+const HEAVY = /<!--[\s\S]*?-->|<(script|style|svg|noscript|iframe|template)(?=[\s>])[^>]*(?<!\/)>[\s\S]*?<\/\1\s*>/gi;
+const load = (html) => cheerio.load(html.replace(HEAVY, (found, tag) => (tag ? '' : found)));
 const HEADING = 'h1,h2,h3,h4,h5,h6';
 const STOP = new Set(['body', 'main', 'html']);
 const hostOf = (url) => new URL(url).host.replace(/^www\./, '');
 
 // [{ url, title, pieces }] — по одному запису на кожну адресу, що відповідає шаблону
 function cards(html, base, pattern) {
-  const $ = cheerio.load(html);
-  const links = new Map(); // посилання → адреса запису
+  const $ = load(html);
+  const links = new Map();  // посилання → адреса запису
+  const inside = new Map(); // блок → адреси записів, на які він посилається
   $('a[href]').each((_, a) => {
     const url = webUrl($(a).attr('href'), base);
-    if (url && hostOf(url) === hostOf(base) && pattern.test(new URL(url).pathname)) links.set(a, url);
+    if (!url || hostOf(url) !== hostOf(base) || !pattern.test(new URL(url).pathname)) return;
+    links.set(a, url);
+    for (let up = a; up; up = up.parent) inside.set(up, (inside.get(up) || new Set()).add(url));
   });
-  const foreign = (el, url) => $(el).find('a').toArray().some((x) => links.has(x) && links.get(x) !== url);
+  const within = (el, box) => { for (let up = el; up; up = up.parent) if (up === box) return true; return false; };
 
   const best = new Map();
   for (const [a, url] of links) {
     let box = a;
     for (let up = a.parent, i = 0; up && up.type === 'tag' && !STOP.has(up.name) && i < 8; up = up.parent, i++) {
-      if (foreign(up, url) || $(up).text().length > 1500) break;
+      if (inside.get(up).size > 1 || $(up).text().length > 1500) break; // у блоці вже є інші записи
       box = up;
     }
-    const same = [...links].filter(([x, u]) => u === url && $(box).find(x).length).map(([x]) => x);
+    const same = [...links].filter(([x, u]) => u === url && x !== box && within(x, box)).map(([x]) => x);
     const title = titleOf($, same.length ? same : [a], box);
     const text = pieces(box);
     const known = best.get(url);
@@ -74,13 +81,16 @@ function cards(html, base, pattern) {
   }
   return [...best.values()];
 }
-// Деякі сайти обрізають назву в заголовку («Полтавці збирають кошти на…»), а повну дають в іншому посиланні
+// Деякі сайти обрізають назву в заголовку («Полтавці збирають кошти на…»), а повну дають в іншому посиланні,
+// у підказці до нього (title) чи в підписі до фото
+const CUT = /(?:\.{3}|…)$/;
 function titleOf($, links, box) {
   const title = shortTitle($, links, box);
-  if (!/(?:\.{3}|…)$/.test(title)) return title;
-  const start = title.slice(0, 15);
-  const full = links.map((a) => clean($(a).text())).filter((x) => x.startsWith(start) && x.length > title.length - 3 && !/(?:\.{3}|…)$/.test(x));
-  return full[0] || title;
+  if (!CUT.test(title)) return title;
+  const start = title.replace(CUT, '').trim().slice(0, 15);
+  const hints = links.flatMap((a) => [$(a).text(), $(a).attr('title'), $(a).attr('aria-label')])
+    .concat($(box).find('img').toArray().map((img) => $(img).attr('alt'))).map(clean);
+  return hints.find((x) => x.startsWith(start) && x.length > title.length - 3 && !CUT.test(x)) || title;
 }
 function shortTitle($, links, box) {
   for (const a of links) {
@@ -99,13 +109,13 @@ function shortTitle($, links, box) {
 
 /* ---------- Стаття ---------- */
 const ASIDE = /^(?:(?:читайте|читати|фото|відео|автор|автори|джерело|теги|тег|коментарі|нагадаємо|раніше ми|більше новин)(?!\p{L})|поділитис|підпис(?:уйтес|атис)|слідкуйте|#)/iu;
-// Короткий рядок із повною датою, як-от «21 грудня 2026, 16:00 0» чи «Анна Коваль 21 грудня 2026, 16:00», —
-// це час публікації. На сторінці він може повторюватися, зокрема біля коментарів
+// Короткий рядок із повною датою, як-от «21 грудня 2026, 16:00 0» чи «Анна Коваль21 грудня 2026, 16:00» (ім’я автора
+// стоїть упритул), — це час публікації. На сторінці він може повторюватися, зокрема біля коментарів
 const STAMP = /\d{1,2}(?:\.\d{2}\.|\s+\p{L}+,?\s+)\d{4}(?!\d)/u;
 
 // now — «2026-12-23T12:00»: дата публікації не може бути в майбутньому
 function article(html, now = '9999-12-31T00:00') {
-  const $ = cheerio.load(html);
+  const $ = load(html);
   const meta = (name) => clean($(`meta[property="${name}"], meta[name="${name}"]`).first().attr('content'));
   const title = clean($('h1').first().text()) || meta('og:title') || clean($('title').text());
   const time = meta('article:published_time') || $('time[datetime]').first().attr('datetime');
@@ -124,9 +134,10 @@ function article(html, now = '9999-12-31T00:00') {
     if (el.parent) vote(el.parent.parent, n / 2);
   });
   const [box] = [...votes].sort((a, b) => b[1] - a[1])[0] || [$('body')[0]];
-  let lines = box ? paragraphs(box).filter((l) => !ASIDE.test(l)) : [];
+  let lines = box ? paragraphs(box).filter((l) => l !== title && !ASIDE.test(l)) : [];
   lines = lines.filter((line) => {
-    const day = line.length < 60 && STAMP.test(line) && findDates(line, now)[0];
+    const from = line.length < 60 ? line.search(STAMP) : -1;
+    const day = from >= 0 && findDates(line.slice(from), now)[0];
     if (!day || day.kind !== 'day') return true;
     const stamp = `${day.start}T${day.time || '00:00'}`;
     if (stamp > now) return true; // майбутня дата окремим рядком — це вже дата події
@@ -134,7 +145,8 @@ function article(html, now = '9999-12-31T00:00') {
     return false;
   });
   const text = lines.join('\n') || meta('og:description') || meta('description');
-  return { title, published, text: clean(text).slice(0, 8000) };
+  const links = box ? $(box).find('a[href]').toArray().map((a) => webUrl($(a).attr('href'))).filter(Boolean) : [];
+  return { title, published, text: clean(text).slice(0, 8000), jars: links.filter(isJar) };
 }
 
 /* ---------- RSS і Atom ---------- */
@@ -161,4 +173,4 @@ function feed(xml) {
   }).filter((x) => x.title && x.url);
 }
 
-module.exports = { cards, article, feed, pieces, paragraphs, stripTags };
+module.exports = { CUT, load, cards, article, feed, pieces, paragraphs, stripTags };

@@ -36,4 +36,7 @@ function webUrl(href, base) {
   }
 }
 
-module.exports = { clean, snippet, quotes, capital, webUrl };
+// Сторінка, де переказують гроші на збір
+const isJar = (url) => /^https:\/\/send\.monobank\.ua\//.test(url);
+
+module.exports = { clean, snippet, quotes, capital, webUrl, isJar };

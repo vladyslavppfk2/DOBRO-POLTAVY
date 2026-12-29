@@ -91,7 +91,7 @@ try:
         count = lambda: len(p.evaluate(titles))
         heads = lambda: [' '.join(x.split()) for x in p.locator('#list .grp > h3').all_text_contents()]
         check('На старті: акції, що тривають, без дати й нещодавно завершені — окремо',
-              heads() == ['Тривають зараз 8', 'Дата невідома 8', 'Нещодавно завершилися 7'] and count() == 22, '; '.join(heads()))
+              heads() == ['Тривають зараз 9', 'Дата невідома 11', 'Нещодавно завершилися 7'] and count() == 26, '; '.join(heads()))
         unknown = p.locator('.card', has_text='Допоможіть пухнастим')
         nowhere = p.locator('.card', has_text='Виставка на підтримку тварин')
         check('Невідомі дата й місце так і підписані', 'Дата невідома' in unknown.text_content() and 'Місце невідоме' in nowhere.text_content())
@@ -116,7 +116,9 @@ try:
         for period in ('week', 'month', 'quarter', 'half', 'all'):
             p.click(f'#periods [data-p={period}]')
             counts[period] = count()
-        check('Кожен довший період містить не менше акцій', list(counts.values()) == sorted(counts.values()), str(list(counts.values())))
+        future = [p.locator(f'.d[data-day="2027-01-0{d}"]').get_attribute('aria-label') for d in (4, 5)]
+        check('Кожен довший період містить не менше акцій, анонси на січень уже в календарі',
+              list(counts.values()) == sorted(counts.values()) and all('1 нова акція' in x for x in future), str(list(counts.values())))
         p.click('#periods [data-p=custom]')
         p.fill('#from', '2026-12-29')
         p.fill('#to', '2026-12-26')

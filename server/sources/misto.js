@@ -1,7 +1,7 @@
 /*
  * 0532.ua — сайт міста Полтави. Новини читаємо з його телеграм-каналу: допис містить заголовок, вступ і посилання на сайт.
  */
-const { channel } = require('../telegram');
+const { WORDS, channel } = require('../telegram');
 
 module.exports = {
   id: 'misto',
@@ -9,5 +9,6 @@ module.exports = {
   url: 'https://t.me/s/polltava0532ua',
   what: 'сайт міста: новини з телеграм-каналу',
   feed: true,
-  collect: (ctx) => channel(ctx, 'polltava0532ua', { site: /^https?:\/\/(?:www\.)?0532\.ua\/news\/\d+\/[^/]+/ })
+  // «Допомогти Данилу з придбанням протеза: …» — у таких дописах слова «збір» може й не бути
+  collect: (ctx) => channel(ctx, 'polltava0532ua', { words: [...WORDS, 'допомогти'], site: /^https?:\/\/(?:www\.)?0532\.ua\/news\/\d+\/[^/]+/ })
 };
