@@ -2,11 +2,12 @@
  * ЗМІСТ:
  *  — «Збори» (/crowdfundings/): картка має статус «Триває Збір» або «Реалізовано», зібрану суму, відсоток і дату,
  *    а на сторінці відкритого збору є ще мета, скільки часу лишилося й чи приймають зараз донати;
+ *  — рубрика «Допомога»: збори для постраждалих і хворих за останні два місяці;
  *  — останні новини (/news/latest/): близько 75 заголовків за п’ять днів;
  *  — телеграм-канал редакції: пошук у ньому знаходить давніші новини про збори, посилання ведуть на сайт.
  */
 const cheerio = require('cheerio');
-const { cards, article } = require('../html');
+const { cards, article, stripTags } = require('../html');
 const { channel } = require('../telegram');
 const { clean, snippet } = require('../text');
 const { summary } = require('../facts');
@@ -66,6 +67,15 @@ async function fundraisers(ctx) {
   return Promise.all(list.map((card) => fundraiser(card, ctx)));
 }
 
+// Перелік новин у рубриці сайт довантажує скриптом, тому беремо їх із WordPress REST API: одразу з датою й повним текстом
+const AID = `${HOME}/wp-json/wp/v2/posts?categories=77&per_page=30`; // 77 — номер рубрики «Допомога»
+async function aid({ page }) {
+  return JSON.parse(await page(AID)).map((post) => {
+    const [title, lead, text] = [post.title, post.excerpt, post.content].map((x) => stripTags(x.rendered));
+    return { title, url: post.link, published: post.date.slice(0, 16), text: `${lead}\n${text}`, aid: true };
+  });
+}
+
 async function news({ page }) {
   return cards(await page(`${HOME}/news/latest/`), HOME, /^\/news\/(?!latest\/?$)[^/]+\/?$/)
     .map((c) => ({ title: c.title, url: c.url, lead: leadOf(c) })); // дату публікації дасть сторінка новини
@@ -75,10 +85,11 @@ module.exports = {
   id: 'zmist',
   name: 'ЗМІСТ',
   url: `${HOME}/crowdfundings/`,
-  what: 'збори із сумами, новини сайту й телеграм-каналу',
+  what: 'збори із сумами, рубрика «Допомога», новини сайту й телеграм-каналу',
   feed: true,
   collect: async (ctx) => unique(await allOf([
     fundraisers(ctx),
+    aid(ctx),
     channel(ctx, 'pl_zmist', { site: /^https:\/\/zmist\.pl\.ua\/news\/[^/]+\/?$/, read: true }),
     news(ctx)
   ]))

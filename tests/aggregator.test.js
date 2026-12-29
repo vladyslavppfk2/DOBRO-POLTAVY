@@ -33,14 +33,14 @@ describe('Збір із сайтів (на зразках сторінок)', ()
     const s = a.snapshot();
     assert.deepEqual(s.sources.map((x) => [x.id, x.state, x.found]), [
       ['kultura', 'ok', 3], ['rada', 'ok', 2], ['kuda', 'ok', 1], ['kolo', 'ok', 4], ['internet-bilet', 'ok', 1],
-      ['poltava-to', 'ok', 4], ['zmist', 'ok', 9], ['gotovi', 'ok', 5], ['misto', 'ok', 3], ['suspilne', 'ok', 1],
+      ['poltava-to', 'ok', 5], ['zmist', 'ok', 11], ['gotovi', 'ok', 5], ['misto', 'ok', 3], ['suspilne', 'ok', 1],
       ['khvylia', 'ok', 1], ['krov', 'ok', 1], ['nadiia', 'ok', 1]
     ]);
     assert.deepEqual(s.events.map((e) => e.id), [
       'zmist-generator', 'zmist-avto', 'zmist-likuvannya-kovalenko', 'poltava-to-89044', 'nadiia-petrenko-7',
       'krov-donorstvo', 'kultura-blagodiyna-vistavka', 'zmist-rodyna-honcharenkiv', 'zmist-poranennya', 'gotovi-43859',
       'misto-33800', 'gotovi-43913', 'poltava-to-22093', 'kultura-tvarini-parku', 'gotovi-44018', 'kolo-49900', 'kolo-49902',
-      'rada-naperedodni', 'poltava-to-11467', 'gotovi-44135', 'zmist-nahrivachi', 'kuda-rw2026', 'kultura-yarmarok-dobra',
+      'rada-naperedodni', 'poltava-to-11467', 'gotovi-44135', 'poltava-to-89400', 'zmist-nahrivachi', 'zmist-kvartyra-zgorila', 'kuda-rw2026', 'kultura-yarmarok-dobra',
       'gotovi-44130', 'kolo-49940', 'poltava-to-11440', 'rada-krov', 'zmist-shhedryj-vechir',
       'suspilne-1467000-pavuk', 'khvylia-u-poltavi-probizhat-blaghodiinii-zabigh', 'internet-bilet-blagodiynyi-standup',
       'misto-u-poltavi-provedut-marafon'
@@ -58,6 +58,8 @@ describe('Збір із сайтів (на зразках сторінок)', ()
     assert.deepEqual(pick('rada-krov', 'start', 'end', 'category'), ['2026-12-28T08:00', '2026-12-28T12:00', 'blood']);
     assert.deepEqual(pick('kolo-49900', 'start', 'end', 'category'), ['2026-12-18T00:00', '2026-12-25T23:59', 'kids']);
     assert.equal(events['kolo-49902'].undated, true);
+    // Збір для сусіднього міста: допомогти можна звідки завгодно, а вулиця в тексті — адреса пошкодженого будинку
+    assert.deepEqual(pick('zmist-kvartyra-zgorila', 'start', 'undated', 'venue', 'price'), ['2026-12-22T00:00', 'true', 'Онлайн', 'За донат']);
   });
   test('збори із сумою: строк і мета зі сторінки збору, закриті — серед завершених', async () => {
     const { a } = setup();
@@ -108,6 +110,9 @@ describe('Збір із сайтів (на зразках сторінок)', ()
     // Один сайт не назвав дати завершення розіграшу, інший — назвав
     const mask = events.find((e) => e.id === 'gotovi-44018');
     assert.deepEqual([mask.end, mask.sources.map((x) => x.title)], ['2026-12-27T18:00', ['«Ми готові. Полтава»', 'ЗМІСТ', 'Kolo.news']]);
+    // Заголовки зовсім різні, але в обох новинах та сама хвора: ім’я в одному заголовку й на початку другої новини
+    const woman = events.find((e) => /Дарина Вербицька/.test(e.title));
+    assert.deepEqual(woman.sources.map((x) => x.title), ['Полтавщина', 'ЗМІСТ']);
   });
   test('анонс зник зі стрічки, а акція ще попереду — вона лишається; збір закрили — він серед завершених', async () => {
     const { a, time, override } = setup();
@@ -224,11 +229,23 @@ describe('Об’єднання й адреси', () => {
   const e = (id, title, start, extra = {}) => ({ id, title, start, summary: '', venue: '', price: '', organizer: '', sources: [{ title: id, url: `https://${id}.test/` }], ...extra });
   test('схожі назви в різні дні — різні акції', () =>
     assert.equal(mergeEvents([e('a', 'Благодійний концерт гурту «Весна»', '2026-12-26T18:00'), e('b', 'Благодійний концерт гурту «Весна»', '2027-01-26T18:00')]).length, 2));
-  test('різні акції одного дня не зливаються', () =>
-    assert.equal(mergeEvents([e('a', 'Благодійний ярмарок у парку', '2026-12-26T10:00'), e('b', 'Благодійний концерт у філармонії', '2026-12-26T10:00')]).length, 2));
+  test('різні акції одного дня не зливаються', () => {
+    const count = (...list) => mergeEvents(list).length;
+    assert.equal(count(e('a', 'Благодійний ярмарок у парку', '2026-12-26T10:00'), e('b', 'Благодійний концерт у філармонії', '2026-12-26T10:00')), 2);
+    assert.equal(count(e('a', 'Благодійний ярмарок у парку', '2026-12-26T10:00', { venue: 'Корпусний сад' }), e('b', 'Різдвяний ярмарок у парку «Перемога»', '2026-12-26T10:00', { venue: 'Парк «Перемога»' })), 2);
+    assert.equal(count(e('a', 'Благодійний концерт хору «Весна»', '2026-12-26T17:00'), e('b', 'Благодійний концерт гурту «Зорі»', '2026-12-26T19:00')), 2);
+  });
   test('порожні відомості доповнюються з іншого сайту', () => {
     const [x] = mergeEvents([e('a', 'Майстер-клас із виготовлення дідухів', '2026-12-26T18:00', { price: '100 ₴' }), e('b', 'Майстер-клас із виготовлення різдвяних дідухів', '2026-12-26T18:00', { venue: 'Хартія-Хаб' })]);
     assert.deepEqual([x.venue, x.price, x.sources.length], ['Хартія-Хаб', '100 ₴', 2]);
+    // Чотири сайти написали про один забіг: на картці найточніший час і місце, а посилань — чотири
+    const run = mergeEvents([
+      e('rada', '26 грудня у Полтаві відбудеться забіг Звіздарів', '2026-12-26T00:00', { timeTBA: true }),
+      e('kolo', 'Сьогодні у Полтаві відбудеться забіг Звіздарів', '2026-12-26T00:00', { end: '2026-12-27T23:59' }),
+      e('misto', 'Полтава вперше долучилася до всеукраїнського «Забігу Звіздарів»', '2026-12-27T00:00', { undated: true, closed: true }),
+      e('zmist', 'У Полтаві вперше проведуть благодійний різдвяний забіг Звіздарів', '2026-12-26T10:00', { venue: 'Соборний майдан' })
+    ]);
+    assert.deepEqual(run.map((r) => [r.id, r.start, r.venue, r.sources.length]), [['zmist', '2026-12-26T10:00', 'Соборний майдан', 4]]);
   });
   test('id стабільний і придатний для адреси', () => {
     const s = { id: 'kuda' };
@@ -250,7 +267,7 @@ describe('HTTP-сервер', () => {
     assert.equal(first.refreshing, true);
     await a.refresh();
     const s = await (await fetch(`${base}/api/events`)).json();
-    assert.deepEqual([s.refreshing, s.progress.done, s.events.length], [false, 13, 32]);
+    assert.deepEqual([s.refreshing, s.progress.done, s.events.length], [false, 13, 34]);
     const again = await fetch(`${base}/api/refresh`, { method: 'POST' });
     assert.equal((await again.json()).started, false);
   }));

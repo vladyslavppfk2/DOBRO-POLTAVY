@@ -142,7 +142,7 @@ function createWeb({ fetch: doFetch = globalThis.fetch, clock = Date.now, gap = 
     for (let attempt = 1; ; attempt++) {
       try {
         const body = await polite(u.host, rules.delay, () => request(url));
-        pages.set(url, { time: clock(), body });
+        if (ttl) pages.set(url, { time: clock(), body }); // решту сторінок у пам’яті не тримаємо: на безплатному хостингу її мало
         log({ url, ok: true, ms: clock() - started });
         return body;
       } catch (raw) {

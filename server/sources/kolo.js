@@ -22,12 +22,10 @@ module.exports = {
   what: 'афіша, рубрика «Допомога» та інші новини',
   feed: true,
   async collect({ page, today, remember }) {
-    const load = async (day) => cards(await page(`${HOME}/news/${day.replace(/-/g, '/')}`), HOME, ITEM).map((c) => ({
-      title: c.title,
-      url: c.url,
-      published: `${day}T12:00`,
-      must: READ_ALL.has(ITEM.exec(new URL(c.url).pathname)[1])
-    }));
+    const load = async (day) => cards(await page(`${HOME}/news/${day.replace(/-/g, '/')}`), HOME, ITEM).map((c) => {
+      const [, topic] = ITEM.exec(new URL(c.url).pathname);
+      return { title: c.title, url: c.url, published: `${day}T12:00`, must: READ_ALL.has(topic), aid: topic === 'dopomoga' };
+    });
     const key = (day) => `kolo ${day}`;
     // Спершу сьогоднішня сторінка: якщо сайт недоступний, про це треба сказати, хоч архів і є в кеші
     const latest = await load(today);

@@ -154,12 +154,14 @@
 
   const urgentHTML = (e) => (e.urgent && e.end >= state.now ? '<span class="urg">Терміново</span>' : '');
 
-  // «Джерело: kolo.news» або «Джерела: kolo.news, zmist.pl.ua», якщо акцію знайдено в кількох джерелах
+  // «Джерело: kolo.news» або «Джерела: kolo.news, zmist.pl.ua», якщо акцію знайдено в кількох джерелах.
+  // Кілька новин того самого сайту на картці — одне посилання, повний перелік є у вікні
   function sourceLine(e) {
-    const list = e.sources || [];
-    if (!list.length) return '';
-    const links = list.map((s) => `<a href="${U.esc(webLink(s.url))}" target="_blank" rel="noopener">${U.esc(hostOf(s.url))}</a>`);
-    return `<p class="src">${list.length > 1 ? 'Джерела' : 'Джерело'}: ${links.join(', ')}</p>`;
+    const sites = new Map();
+    (e.sources || []).forEach((s) => { if (!sites.has(hostOf(s.url))) sites.set(hostOf(s.url), s.url); });
+    if (!sites.size) return '';
+    const links = [...sites].map(([host, url]) => `<a href="${U.esc(webLink(url))}" target="_blank" rel="noopener">${U.esc(host)}</a>`);
+    return `<p class="src">${links.length > 1 ? 'Джерела' : 'Джерело'}: ${links.join(', ')}</p>`;
   }
 
   function cardHTML(e, toks) {

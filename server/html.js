@@ -161,4 +161,4 @@ function feed(xml) {
   }).filter((x) => x.title && x.url);
 }
 
-module.exports = { cards, article, feed, pieces, paragraphs };
+module.exports = { cards, article, feed, pieces, paragraphs, stripTags };

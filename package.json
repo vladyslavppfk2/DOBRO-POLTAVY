@@ -1,6 +1,6 @@
 {
   "name": "dobro-poltavy",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "description": "Агрегатор благодійних акцій Полтави: сервер збирає акції з місцевих сайтів, сторінка їх показує",
   "main": "server/index.js",

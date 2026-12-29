@@ -73,7 +73,7 @@ aggregator.refresh({ force: true }).then(() => {
   }
 
   // Лише ті, де є благодійні слова або сторінку читали повністю: за ними видно, чи не відкинуто зайвого
-  const doubtful = rejected.filter(({ item, why }) => !CLEAR.test(why) && (item.must || isInvite(item.title) || charityScore(item.title, item.lead) > 0));
+  const doubtful = rejected.filter(({ item, why }) => !CLEAR.test(why) && (item.must || item.aid || isInvite(item.title) || charityScore(item.title, item.lead) > 0));
   console.log(`\nСХОЖІ НА АКЦІЇ, АЛЕ ВІДХИЛЕНІ (${doubtful.length})`);
   for (const { source, item, why } of doubtful) console.log(`  ${source.name}: ${item.title.slice(0, 120)}\n      → ${why}`);
 

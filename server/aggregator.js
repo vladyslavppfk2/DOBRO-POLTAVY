@@ -14,7 +14,7 @@ const PAUSE = 60e3;               // між зборами — щонаймен�
 const ARTICLE_TTL = 12 * 36e5;    // текст новини перечитуємо двічі на добу
 const KEEP = 75 * 864e5;           // давніше прибираємо з файлу
 const LIMIT = 120e3;              // найбільше часу на одне джерело
-const FORMAT = 4;                 // версія формату файлу з кешем
+const FORMAT = 5;                 // версія формату файлу з кешем: змінюємо, коли змінилися правила відбору
 
 function withLimit(promise, ms) {
   let timer;
@@ -111,21 +111,25 @@ function createAggregator({ sources, web, clock = Date.now, limit = LIMIT, cache
     return running;
   }
 
+  let merged = { key: '', events: [] }; // повтори об’єднуємо лише після змін, а не на кожен запит сторінки
   function snapshot() {
     const list = sources.map((s) => {
       const st = states.get(s.id);
       return { id: s.id, name: s.name, url: s.url, what: s.what, state: st.state, seen: st.seen, found: st.events.length, error: st.error, checked: st.checked && T.kyiv(new Date(st.checked)) };
     });
     const today = T.dayOf(kyivNow());
-    const events = mergeEvents([...states.values()].flatMap((st) => st.events))
-      .filter((e) => !expired(e, today)); // у кеші після довгої перерви могло лишитися давнє
+    const key = `${version} ${today}`;
+    if (merged.key !== key) {
+      merged = { key, events: mergeEvents([...states.values()].flatMap((st) => st.events))
+        .filter((e) => !expired(e, today)) }; // у кеші після довгої перерви могло лишитися давнє
+    }
     return {
       version,
       refreshing: Boolean(running),
       updated: finished ? T.kyiv(new Date(finished)) : null,
       progress: { done: list.filter((s) => s.state === 'ok' || s.state === 'error').length, total: list.length },
       sources: list,
-      events
+      events: merged.events
     };
   }
 

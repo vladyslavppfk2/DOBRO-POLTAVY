@@ -91,7 +91,7 @@ try:
         count = lambda: len(p.evaluate(titles))
         heads = lambda: [' '.join(x.split()) for x in p.locator('#list .grp > h3').all_text_contents()]
         check('На старті: акції, що тривають, без дати й нещодавно завершені — окремо',
-              heads() == ['Тривають зараз 8', 'Дата невідома 6', 'Нещодавно завершилися 7'] and count() == 20, '; '.join(heads()))
+              heads() == ['Тривають зараз 8', 'Дата невідома 8', 'Нещодавно завершилися 7'] and count() == 22, '; '.join(heads()))
         unknown = p.locator('.card', has_text='Допоможіть пухнастим')
         nowhere = p.locator('.card', has_text='Виставка на підтримку тварин')
         check('Невідомі дата й місце так і підписані', 'Дата невідома' in unknown.text_content() and 'Місце невідоме' in nowhere.text_content())
