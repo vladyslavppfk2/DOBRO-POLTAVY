@@ -61,6 +61,7 @@
     const bar = $('live');
     const text = barHTML();
     bar.dataset.state = phase;
+    handlers.onState(phase);
     if ($('liveText').innerHTML !== text) $('liveText').innerHTML = text;
     const btn = $('liveBtn');
     btn.hidden = phase === 'saved' || phase === 'wait';

@@ -15,7 +15,7 @@ const PAUSE = 60e3;               // між зборами — щонаймен�
 const ARTICLE_TTL = 12 * 36e5;    // текст новини перечитуємо двічі на добу
 const KEEP = 75 * 864e5;           // давніше прибираємо з файлу
 const LIMIT = 120e3;              // найбільше часу на одне джерело
-const FORMAT = 6;                 // версія формату файлу з кешем: змінюємо, коли змінилися правила відбору
+const FORMAT = 7;                 // версія формату файлу з кешем: змінюємо, коли змінилися правила відбору
 
 function withLimit(promise, ms) {
   let timer;
@@ -40,7 +40,7 @@ function createAggregator({ sources, web, clock = Date.now, limit = LIMIT, cache
   async function read(url) {
     const known = articles.get(url);
     if (known && clock() - known.time < ARTICLE_TTL) {
-      if (known.error) throw new WebError(known.error);
+      if (known.error) throw Object.assign(new WebError(known.error), { gone: true });
       return known;
     }
     try {
@@ -48,7 +48,10 @@ function createAggregator({ sources, web, clock = Date.now, limit = LIMIT, cache
       articles.set(url, fresh);
       return fresh;
     } catch (err) {
-      if (err.status === 404 || err.status === 410) articles.set(url, { time: clock(), error: err.message }); // сторінки немає — не просимо її щоразу
+      if (err.status === 404 || err.status === 410) { // сторінки немає — не просимо її щоразу й не вважаємо, що сайт не відповів
+        articles.set(url, { time: clock(), error: err.message });
+        err.gone = true;
+      }
       throw err;
     }
   }
@@ -102,13 +105,15 @@ function createAggregator({ sources, web, clock = Date.now, limit = LIMIT, cache
     const events = [];
     const rejected = [];
     const unread = new Set();
-    await Promise.all(items.map(async (item) => {
-      const res = await toEvent(source, item, { read: readInTime, today });
+    // Порядок — як у переліку сайту, а не як відкрилися сторінки: тоді й картка, складена з кількох новин, щоразу та сама
+    const results = await Promise.all(items.map((item) => toEvent(source, item, { read: readInTime, today })));
+    results.forEach((res, i) => {
+      const item = items[i];
       if (res.event) { events.push(res.event); return; }
       if (res.unread) unread.add(item.url);
       if (isDoubtful(item, res.why)) rejected.push({ title: item.title, url: item.url, why: res.why });
       onReject(source, item, res.why);
-    }));
+    });
     st.missed += unread.size;
     return { items, events, unread, rejected };
   }
@@ -147,7 +152,8 @@ function createAggregator({ sources, web, clock = Date.now, limit = LIMIT, cache
     if (merged.key !== key && !(running && clock() - merged.time < 3e3)) {
       merged = { key, time: clock(), events: mergeEvents([...states.values()].flatMap((st) => st.events))
         .filter((e) => !expired(e, today)) // у кеші після довгої перерви могло лишитися давнє
-        .map(({ pay, slots, ...e }) => e) }; // реквізити й розклад потрібні лише для порівняння
+        // Реквізити й розклад потрібні лише для порівняння; season — свято, після якого збір подарунків завершено
+        .map(({ pay, slots, season, quoted, ...e }) => (season && season < today ? { ...e, closed: true } : e)) };
     }
     return {
       version,

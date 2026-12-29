@@ -25,17 +25,19 @@ async function list({ page, today }, path) {
   });
 }
 
-// Блоги волонтерів: запрошення на благодійні заходи часто є лише там. Решта дописів — здебільшого звіти, їх не беремо
+// Блоги: запрошення на благодійні заходи й збір подарунків часто є лише там. Решта дописів — здебільшого звіти, їх не беремо.
+// У стрічці всіх блогів лише останній день, тому гортаємо й старіші сторінки (вони майже не змінюються, вистачить кількох разів на добу)
 const BLOGS = 'https://blog.poltava.to';
-async function blogs({ page, today }) {
-  const older = async (path) => cards(await page(BLOGS + path), BLOGS, /^\/[a-z0-9-]+\/\d+\/?$/)
-    .map((c) => ({ title: c.title, url: c.url, lead: leadOf(c), published: stampOf(c, today) }));
-  const posts = await allOf([
-    readFeed(page, `${BLOGS}/rss/udar.xml`),  // волонтерський штаб, найактивніший блог: десять днів
-    readFeed(page, `${BLOGS}/rss/blogs.xml`), // усі блоги: останній день
-    older('/udar/?p=2'),
-    older('/udar/?p=3')
+const OLDER = ['/?p=2', '/?p=3', '/?p=4', '/?p=5', '/?p=6', '/?p=7', '/?p=8', '/udar/?p=2', '/udar/?p=3'];
+async function blogs({ page, today, remember }) {
+  const older = (path) => remember(`blog ${path}`, 6 * 36e5, async () => cards(await page(BLOGS + path), BLOGS, /^\/[a-z0-9-]+\/\d+\/?$/)
+    .map((c) => ({ title: c.title, url: c.url, lead: leadOf(c), published: stampOf(c, today) })));
+  // Спершу свіжі дописи: якщо сайт недоступний, про це треба сказати, хоч старіші сторінки й є в кеші
+  const fresh = await allOf([
+    readFeed(page, `${BLOGS}/rss/udar.xml`), // волонтерський штаб, найактивніший блог: десять днів
+    readFeed(page, `${BLOGS}/rss/blogs.xml`) // усі блоги: останній день
   ]);
+  const posts = [...fresh, ...await allOf(OLDER.map(older)).catch(() => [])];
   return posts.map((x) => ({ ...x, dated: true, ...(isReport(x.title) && { skip: 'звіт про минуле' }) }));
 }
 

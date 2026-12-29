@@ -90,8 +90,8 @@ try:
         text = lambda sel: p.locator(sel).first.text_content().strip()
         count = lambda: len(p.evaluate(titles))
         heads = lambda: [' '.join(x.split()) for x in p.locator('#list .grp > h3').all_text_contents()]
-        check('На старті: акції, що тривають, без дати й нещодавно завершені — окремо',
-              heads() == ['Тривають зараз 9', 'Дата невідома 11', 'Нещодавно завершилися 7'] and count() == 26, '; '.join(heads()))
+        check('На старті: акції, що тривають, заплановані, без дати й нещодавно завершені — окремо',
+              heads() == ['Тривають зараз 9', 'Незабаром 13', 'Дата невідома 12', 'Нещодавно завершилися 7'] and count() == 40, '; '.join(heads()))
         unknown = p.locator('.card', has_text='Допоможіть пухнастим')
         nowhere = p.locator('.card', has_text='Виставка на підтримку тварин')
         check('Невідомі дата й місце так і підписані', 'Дата невідома' in unknown.text_content() and 'Місце невідоме' in nowhere.text_content())
@@ -117,8 +117,12 @@ try:
             p.click(f'#periods [data-p={period}]')
             counts[period] = count()
         future = [p.locator(f'.d[data-day="2027-01-0{d}"]').get_attribute('aria-label') for d in (4, 5)]
-        check('Кожен довший період містить не менше акцій, анонси на січень уже в календарі',
-              list(counts.values()) == sorted(counts.values()) and all('1 нова акція' in x for x in future), str(list(counts.values())))
+        api = p.evaluate("fetch('api/events').then((r) => r.json())")
+        quiet = open_page(browser, URL, api={**api, 'events': [e for e in api['events'] if e['start'] < NOW]})
+        check('Кожен довший період містить не менше акцій; анонси на січень є в календарі, а коли попереду нічого немає, про це сказано',
+              list(counts.values()) == sorted(counts.values()) and all('1 нова акція' in x for x in future)
+              and p.locator('#calNone').is_hidden() and quiet.locator('#calNone').is_visible(), str(list(counts.values())))
+        quiet.context.close()
         p.click('#periods [data-p=custom]')
         p.fill('#from', '2026-12-29')
         p.fill('#to', '2026-12-26')
@@ -170,7 +174,6 @@ try:
         off.context.close()
 
         # --- Чужий текст не виконується ---
-        api = p.evaluate("fetch('api/events').then((r) => r.json())")
         evil = '<img src=x onerror="window.HACKED=1"><script>window.HACKED=1</script>'
         bad = {**next(e for e in api['events'] if e['id'] == 'kultura-tvarini-parku'), 'id': 'x"><b>', 'title': evil, 'summary': evil, 'venue': evil, 'organizer': evil, 'price': evil,
                'sources': [{'title': evil, 'url': 'javascript:window.HACKED=1', 'date': '2026-12-20'}]}

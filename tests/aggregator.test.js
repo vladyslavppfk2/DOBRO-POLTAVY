@@ -37,7 +37,7 @@ describe('Збір із сайтів (на зразках сторінок)', ()
     const s = a.snapshot();
     assert.deepEqual(s.sources.map((x) => [x.id, x.state, x.found]), [
       ['kultura', 'ok', 4], ['rada', 'ok', 2], ['kuda', 'ok', 1], ['kolo', 'ok', 4], ['internet-bilet', 'ok', 1],
-      ['poltava-to', 'ok', 6], ['zmist', 'ok', 15], ['gotovi', 'ok', 6], ['misto', 'ok', 4], ['suspilne', 'ok', 1],
+      ['poltava-to', 'ok', 7], ['zmist', 'ok', 15], ['gotovi', 'ok', 6], ['misto', 'ok', 4], ['suspilne', 'ok', 1],
       ['khvylia', 'ok', 2], ['krov', 'ok', 1], ['nadiia', 'ok', 1]
     ]);
     assert.deepEqual(s.events.map((e) => e.id), [
@@ -45,7 +45,7 @@ describe('Збір із сайтів (на зразках сторінок)', ()
       'krov-donorstvo', 'kultura-blagodiyna-vistavka', 'kultura-zerno-dlya-sinichok', 'zmist-rodyna-honcharenkiv', 'zmist-poranennya',
       'misto-istoriya-viskovogo', 'gotovi-43859',
       'misto-33800', 'gotovi-43913', 'poltava-to-22093', 'kultura-tvarini-parku', 'gotovi-44018', 'kolo-49900', 'kolo-49902',
-      'rada-naperedodni', 'poltava-to-11467', 'gotovi-44135', 'poltava-to-89400', 'zmist-znyshhena-kvartyra', 'zmist-nahrivachi', 'zmist-kvartyra-zgorila',
+      'rada-naperedodni', 'poltava-to-24702', 'poltava-to-11467', 'gotovi-44135', 'poltava-to-89400', 'zmist-znyshhena-kvartyra', 'zmist-nahrivachi', 'zmist-kvartyra-zgorila',
       'zmist-poltavecz-zbyraye-50-tysyach-gryven', 'kuda-rw2026', 'kultura-yarmarok-dobra',
       'gotovi-44130', 'kolo-49940', 'poltava-to-11440', 'rada-krov', 'zmist-shhedryj-vechir',
       'suspilne-1467000-pavuk', 'khvylia-u-poltavi-probizhat-blaghodiinii-zabigh', 'zmist-lekcziya', 'poltava-to-24710', 'internet-bilet-blagodiynyi-standup',
@@ -69,6 +69,8 @@ describe('Збір із сайтів (на зразках сторінок)', ()
     // Анонси на наступний рік: запрошення з блогу й подія з афіші, де день і година записані окремо
     assert.deepEqual(pick('poltava-to-24710', 'start', 'venue', 'price'), ['2027-01-05T16:00', 'Ресторан «Гончарня»', 'Донат від 300 ₴']);
     assert.deepEqual(pick('zmist-lekcziya', 'start', 'price'), ['2027-01-04T17:00', 'За донат']);
+    // Допис блогу без дати беремо, бо сказано, що й куди принести
+    assert.deepEqual(pick('poltava-to-24702', 'undated', 'category', 'venue'), ['true', 'kids', 'Вул. Гоголя, 28']);
     // Слова «благодійний» немає, але це добра справа; слова «збір» немає, але під дописом номер картки
     assert.deepEqual(pick('kultura-zerno-dlya-sinichok', 'start', 'end', 'category', 'venue'), ['2026-12-07T00:00', '2027-01-31T23:59', 'animals', 'Адміністрація парку «Перемога»']);
     assert.match(events['misto-istoriya-viskovogo'].title, /^Потрібна допомога: «Мріємо/);
@@ -104,13 +106,16 @@ describe('Збір із сайтів (на зразках сторінок)', ()
   test('без дати: розіграш за кілька днів вважаємо завершеним, збір — чинним два місяці', async () => {
     const source = { id: 'r', name: 'R', url: 'https://r.test/', what: '', feed: true, collect: async () => [
       { title: 'У Полтаві розігрують маску за донат', url: 'https://r.test/1', published: '2026-12-21T10:00', text: 'Благодійний розіграш для військових Полтави.' },
-      { title: 'У Полтаві збирають кошти на авто', url: 'https://r.test/2', published: '2026-12-21T10:00', text: 'Триває збір коштів для військових Полтави.' }
+      { title: 'У Полтаві збирають кошти на авто', url: 'https://r.test/2', published: '2026-12-21T10:00', text: 'Триває збір коштів для військових Полтави.' },
+      { title: 'У Полтаві збирають кошти на новорічні подарунки дітям', url: 'https://r.test/3', published: '2026-12-21T10:00', text: 'Триває збір коштів для дітей загиблих захисників Полтави.' }
     ] };
     const { a, time } = setup({ sources: [source] });
     const look = async () => { await a.refresh(); return a.snapshot().events.map((e) => `${e.id}${e.closed ? ' завершено' : ''}`).sort(); };
-    assert.deepEqual(await look(), ['r-1', 'r-2']);
+    assert.deepEqual(await look(), ['r-1', 'r-2', 'r-3']);
     time.now += 2 * 864e5;
-    assert.deepEqual(await look(), ['r-1 завершено', 'r-2']);
+    assert.deepEqual(await look(), ['r-1 завершено', 'r-2', 'r-3']);
+    time.now += 8 * 864e5; // Новий рік минув
+    assert.deepEqual(await look(), ['r-1 завершено', 'r-2', 'r-3 завершено']);
     time.now += 60 * 864e5;
     assert.deepEqual(await look(), []);
   });
@@ -129,7 +134,7 @@ describe('Збір із сайтів (на зразках сторінок)', ()
     assert.deepEqual(woman.sources.map((x) => x.title), ['Полтавщина', 'ЗМІСТ']);
     // Три зовсім різні заголовки, але під новинами та сама картка й банка. На сторінку реквізити не потрапляють
     const home = events.find((e) => e.id === 'zmist-znyshhena-kvartyra');
-    assert.deepEqual(home.sources.map((x) => x.title), ['ЗМІСТ', '«Ми готові. Полтава»', 'Полтавська хвиля']);
+    assert.deepEqual(home.sources.map((x) => x.title), ['ЗМІСТ', 'Полтавська хвиля', '«Ми готові. Полтава»']);
     assert.ok(!/4444|monobank|"pay"|"slots"/.test(JSON.stringify(a.snapshot())));
     // Допис каналу перелічує тренінги, а в афіші є один із них
     assert.deepEqual(events.find((e) => e.id === 'gotovi-44130').sources.map((x) => x.title), ['«Ми готові. Полтава»', 'ЗМІСТ']);
@@ -276,6 +281,15 @@ describe('Об’єднання й адреси', () => {
   test('порожні відомості доповнюються з іншого сайту', () => {
     const [x] = mergeEvents([e('a', 'Майстер-клас із виготовлення дідухів', '2026-12-26T18:00', { price: '100 ₴' }), e('b', 'Майстер-клас із виготовлення різдвяних дідухів', '2026-12-26T18:00', { venue: 'Хартія-Хаб' })]);
     assert.deepEqual([x.venue, x.price, x.sources.length], ['Хартія-Хаб', '100 ₴', 2]);
+    // Той самий вечір у каналі й в афіші: година та сама, а в описах названо ту саму школу
+    const evening = (id, title, summary) => e(id, title, '2026-12-14T18:00', { summary });
+    assert.equal(mergeEvents([evening('a', 'Теплий вечір у Полтаві', 'Грають учні школи «Струна».'), evening('b', 'Теплий квартирник', 'Акустика від школи "Струна".')]).length, 1);
+    assert.equal(mergeEvents([evening('a', 'Теплий вечір у Полтаві', 'Грають учні школи «Струна».'), evening('b', 'Теплий квартирник', 'Співає гурт «Зорі».')]).length, 2);
+    // Місце назвали по-різному, але заклад у новинах той самий; якщо заклади різні — і акції різні
+    const place = (id, title, venue, quoted) => e(id, title, '2026-11-29T00:00', { end: '2026-12-13T23:59', venue, quoted: [quoted] });
+    const open = place('a', 'Резиденція Казкаря у Полтаві відкриється 29 листопада', 'Соборний майдан', 'затишок');
+    const works = (name) => place('b', 'У Полтаві відкрили резиденцію Казкаря: графік роботи', 'У кав’ярні', name);
+    assert.deepEqual([mergeEvents([open, works('затишок')]).length, mergeEvents([open, works('оселя')]).length], [1, 2]);
     // Чотири сайти написали про один забіг: на картці найточніший час і місце, а посилань — чотири
     const run = mergeEvents([
       e('rada', '26 грудня у Полтаві відбудеться забіг Звіздарів', '2026-12-26T00:00', { timeTBA: true }),
@@ -305,11 +319,12 @@ describe('HTTP-сервер', () => {
     assert.equal(first.refreshing, true);
     await a.refresh();
     const s = await (await fetch(`${base}/api/events`)).json();
-    assert.deepEqual([s.refreshing, s.progress.done, s.events.length], [false, 13, 40]);
+    assert.deepEqual([s.refreshing, s.progress.done, s.events.length], [false, 13, 41]);
     // Чому новини немає на сторінці: перелік відхилених записів із причиною
     const check = await (await fetch(`${base}/api/check`)).json();
     const why = Object.fromEntries(check.flatMap((x) => x.rejected.map((r) => [r.title, r.why])));
     assert.deepEqual([check.length, why['У Кременчуці проведуть благодійний концерт']], [13, 'інше місто']);
+    assert.equal(why['Антидронова сітка на авто: чим вона відрізняється від звичайної маскувальної сітки'], 'стаття чи порада, а не акція');
     const again = await fetch(`${base}/api/refresh`, { method: 'POST' });
     assert.equal((await again.json()).started, false);
   }));

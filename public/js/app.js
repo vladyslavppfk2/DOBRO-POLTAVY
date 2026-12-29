@@ -88,11 +88,12 @@
     // Про акцію з невідомою датою не можна сказати, що вона буде саме цього дня
     const pool = isOneDay() && !state.savedOnly ? EVENTS.filter((e) => !e.undated) : EVENTS;
     const picked = EV.select(pool, { win: w, toks, cats: state.cats, ids: state.savedOnly ? saved : null });
-    // Під акціями, що тривають, показуємо кілька нещодавно завершених
-    const recent = state.period === 'now' && !state.savedOnly
-      ? EV.select(EVENTS.filter(over), { win: windowFor('all'), toks, cats: state.cats }).list
+    // На вкладці «Зараз» під поточними акціями — ті, що почнуться найближчими днями, і кілька нещодавно завершених
+    const around = state.period === 'now' && !state.savedOnly
+      ? EV.select(EVENTS, { win: windowFor('all'), toks, cats: state.cats }).list
       : [];
-    return { w, toks, ...picked, recent };
+    const soon = around.filter((e) => e.start > w.end && e.start <= U.addDays(w.end, SOON) && !over(e));
+    return { w, toks, ...picked, soon, recent: around.filter(over) };
   }
   const over = (e) => EV.isOver(e, state.now);
 
@@ -235,6 +236,7 @@
   }
 
   const RECENT = 6; // скільки нещодавно завершених акцій показувати на вкладці «Зараз»
+  const SOON = 30;  // і на скільки днів наперед — заплановані
   const newest = (items) => (state.sort === 'title' ? sortItems(items) : items.slice().sort((a, b) => b.end - a.end || b.start - a.start));
 
   function groupsFor(r) {
@@ -254,6 +256,7 @@
       return [
         running,
         { title: 'Пізніше сьогодні', items: sortItems(list.filter((e) => !started(e)), 'start') },
+        { title: 'Незабаром', items: sortItems(r.soon, 'start'), daily: true },
         undated,
         { title: 'Нещодавно завершилися', items: newest(r.recent).slice(0, RECENT), total: r.recent.length }
       ];
@@ -1076,6 +1079,13 @@
     });
   }
 
+  // Чи порожній календар попереду тому, що нічого не оголосили, а не тому, що збір ще триває
+  let phase = '';
+  function renderAhead() {
+    const today = U.endOfDay(state.now);
+    $('#calNone').hidden = phase !== 'ok' || !sourceCount || EVENTS.some((e) => e.start > today && !over(e));
+  }
+
   // Нові акції від js/live.js: перший збір, наступні оновлення або збережена копія
   function setEvents(records, { sources }) {
     const first = !loaded;
@@ -1088,6 +1098,7 @@
     setDateBounds();
     renderFigures();
     buildCalendar(true);
+    renderAhead();
     render();
     // Адреса могла містити #id акції, якої ще не було серед зібраних
     if (first || !dlg.open) route(false);
@@ -1098,7 +1109,7 @@
   buildCalendar(true);
   render();
   syncThemeBtn();
-  window.DP.live.start({ onEvents: setEvents, toast });
+  window.DP.live.start({ onEvents: setEvents, onState: (now) => { phase = now; renderAhead(); }, toast });
 
   if ('ResizeObserver' in window) {
     const calResize = new ResizeObserver(() => buildCalendar(false));

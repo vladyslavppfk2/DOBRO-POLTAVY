@@ -15,6 +15,7 @@ const KEEP_SINCE = 45;    // відомо лише, коли почалося: �
 const KEEP_RAFFLE = 3;    // розіграш без дати: переможця зазвичай обирають за день-два
 const KEEP_BLOOD = 14;    // термінова потреба в донорах для конкретної людини
 const OLD_NEWS = 75;      // давніших публікацій не відкриваємо
+const FRESH_NEWS = 7;     // а новини останнього тижня читаємо й тоді, коли заголовок лише натякає на добру справу
 
 /* ---------- Ідентифікатор ---------- */
 const LATIN = { а: 'a', б: 'b', в: 'v', г: 'h', ґ: 'g', д: 'd', е: 'e', є: 'ie', ж: 'zh', з: 'z', и: 'y', і: 'i', ї: 'i', й: 'i', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ь: '', ю: 'iu', я: 'ia' };
@@ -98,11 +99,14 @@ function keepUndated(title) {
 function unfit(source, item, title) {
   if (F.isBanned(title)) return 'кримінал, некролог чи інша стороння тема';
   if (F.isPaper(title)) return 'виплати, угоди чи довідка, а не акція';
+  if (F.isArticle(title)) return 'стаття чи порада, а не акція';
+  if (F.isService(title)) return 'послуга для людей, а не акція';
+  if (F.isRoutine(title) && !F.isEvent(title) && !F.isCharity(title)) return 'засідання, звіт чи трансляція';
   if (F.isReport(title) && !F.isHeld(title)) return 'звіт про минуле';
   if (F.isDigest(title)) return 'огляд багатьох подій';
   // На збір можна донатити звідки завгодно, тому збори для Кременчука чи Лубен теж беремо
-  if (!source.city && F.isElsewhere(title) && !(asksMoney(item, title) && F.isRegion(title))) return 'інше місто';
-  if (item.dated && !F.isGathering(title) && !F.isVictim(title)) return 'допис не про захід';
+  if (!source.city && F.isElsewhere(title) && !(asksMoney(item, title) && F.isRegion(title) && !F.isFar(title))) return 'інше місто';
+  if (item.dated && !F.isGathering(title) && !F.isVictim(title) && !F.isGoal(title)) return 'допис не про захід';
   return '';
 }
 // Збір чи новина про чиюсь біду, у якій можуть бути реквізити
@@ -119,11 +123,32 @@ const SEVERAL = /(?<!\p{L})(?:тренінги|лекції|концерти|з�
 function severalDays(text, said) {
   const byDay = new Map();
   for (const d of findDates(text, said)) if (d.kind === 'day' && !d.vague && d.time && d.start >= said && !byDay.has(d.start)) byDay.set(d.start, d);
-  return [...byDay.values()].sort((a, b) => (a.start < b.start ? -1 : 1)).slice(0, 5).map((d) => ({
-    start: `${d.start}T${d.time}`,
-    end: `${d.start}T${d.timeEnd || '23:59'}`,
-    label: `${Number(d.start.slice(8))} ${MONTHS[Number(d.start.slice(5, 7)) - 1]} ${d.timeEnd ? `${d.time}–${d.timeEnd}` : `о ${d.time}`}`
-  }));
+  return [...byDay.values()].sort((a, b) => (a.start < b.start ? -1 : 1)).slice(0, 5);
+}
+const hours = (d) => (!d.time ? '' : d.timeEnd ? ` ${d.time}–${d.timeEnd}` : ` о ${d.time}`);
+const bySchedule = (days) => ({
+  start: `${days[0].start}T${days[0].time || '00:00'}`,
+  end: `${days[days.length - 1].start}T${days[days.length - 1].timeEnd || '23:59'}`,
+  schedule: days.map((d) => `${Number(d.start.slice(8))} ${MONTHS[Number(d.start.slice(5, 7)) - 1]}${hours(d)}`).join('; '),
+  slots: days.map((d) => `${d.start}T${d.time || '00:00'}`)
+});
+
+// До якого дня працюватиме те, що відкриють: «до 7 грудня, а потім з 12 до 13 грудня»
+const LASTING = /відкри|запрацю|старту|розпоч|почн|ярмар|резиденц|виставк|містечк/iu;
+const WORKING = /(?<!\p{L})(?:працю|діє|діятим|трива|чекатим|прийматим)\p{L}*/iu;
+function closing(text, from) {
+  const days = text.split(/\n|(?<=[.!?])\s+/).filter((s) => WORKING.test(s) && !/збір|заяв|реєстр|квит/iu.test(s)).flatMap((s) => findDates(s, from));
+  return days.filter((d) => /^(?:until|range)$/.test(d.kind)).map((d) => d.end || d.start).filter((d) => d > from).sort().pop();
+}
+
+// «Новорічні подарунки дітям», «принесіть іграшки до Різдва»: строку не назвали, але після свята такий збір уже завершено
+const HOLIDAYS = [['миколайчик', 'Миколая', '12-06'], ['різдвян', 'Різдва', '12-25'], ['новорічн', 'Нового\\s+року', '12-31']]
+  .map(([word, name, day]) => [new RegExp(`(?<!\\p{L})${word}`, 'iu'), new RegExp(`(?<!\\p{L})до\\s+(?:дня\\s+)?(?:святого\\s+)?${name}(?!\\p{L})`, 'iu'), day]);
+function season(title, text, said) {
+  if ((F.isEvent(title) && !/акці/iu.test(title)) || F.isNeed(title)) return {};
+  const [,, day] = HOLIDAYS.find(([word, till]) => word.test(title) || till.test(title) || (!F.isMoney(title) && till.test(text))) || [];
+  const date = `${said.slice(0, 4)}-${day}`;
+  return day && date > said ? { season: date } : {};
 }
 
 // Дата акції та її стан. Дату вигадувати не можна: якщо її не названо, так і позначаємо (undated).
@@ -136,26 +161,39 @@ function moment({ item, title, text, said, today, need }) {
   }
   if ((need || F.isFundraiser(title)) && F.isClosed(title, text)) return { ...past(said), undated: true };
   const list = item.when || !SEVERAL.test(title) ? [] : severalDays(text, said);
-  if (list.length > 1) return { start: list[0].start, end: list[list.length - 1].end, schedule: list.map((d) => d.label).join('; '), slots: list.map((d) => d.start) };
+  if (list.length > 1) return bySchedule(list);
   let when = item.when || pickDate({ title, text }, said);
   if (when && !item.when) {
     const donors = /донор|кров/iu.test(title) && when.time; // станція чекає на донорів певного дня з 8:00
-    if (need ? when.kind !== 'until' : F.isFundraiser(title) && when.kind === 'day' && !donors) when = null; // «5 січня операція» — це не дата збору
+    // «Корм приймають 3 січня о 12:00» або новина починається з «30 січня о 12:00 в парку»: сюди справді треба прийти
+    const opens = () => findDates(text.slice(0, 90), said).some((d) => d.start === when.start && d.time) && !/операці|обстеж|комісі/iu.test(text.slice(0, 200));
+    const bring = when.time && (!F.isMoney(title) || opens());
+    if (need ? when.kind !== 'until' : F.isFundraiser(title) && when.kind === 'day' && !donors && !bring) when = null; // «5 січня операція» — це не дата збору
     else if (when.kind !== 'since' && (when.end || when.start) < said) {
-      if (!F.isInvite(title) && !F.isAppeal(title)) return past(when.end || when.start); // новина про те, що вже минуло
+      if (!F.isInvite(title) && !F.isAppeal(title)) return F.isEvent(title) ? past(when.end || when.start) : { why: 'новина про минуле' };
       when = null;
     } else if (F.isRaffle(title) && when.kind === 'day') when = { ...when, kind: 'until' }; // розіграш триває до дня, коли обирають переможця
-    else if (when.kind === 'day' && /відкриє(?:ться|ють)/iu.test(title)) when = { ...when, kind: 'since' };
+    else if (when.kind === 'day' && /відкри(?:ється|ються|ють)(?!\p{L})/iu.test(title)) when = { ...when, kind: 'since' };
   }
+  // «5 та 12 грудня з 14:00 до 16:00» — одна акція на два дні
+  const days = ((when && when.days) || []).filter((d) => d >= said);
+  if (days.length > 1) return bySchedule(days.map((start) => ({ ...when, start })));
+  const end = when && /^(?:since|day)$/.test(when.kind) && LASTING.test(title) && closing(text, when.start);
+  if (end) return timing({ ...when, kind: 'range', end, timeEnd: undefined }, said);
   if (when) return timing(when, said);
   const stale = said < T.addDays(today, -keepUndated(title));
   if (stale && F.isRaffle(title)) return { ...past(said), undated: true };
-  return stale ? null : { start: `${said}T00:00`, undated: true };
+  return stale ? null : { start: `${said}T00:00`, undated: true, ...(!need && season(title, text, said)) };
 }
 
 // «Ольга в лікарні, а квартира згоріла» — із заголовка не видно, що це збір, тому додаємо пояснення
 const LOWER = /^(?:На|У|В|Для|До|Після|Через|З|Із|За|Під|Родина|Родині)(?=\s)/u;
-const explained = (title) => `Потрібна допомога: ${title.replace(LOWER, (w) => w.toLowerCase())}`;
+const HELP = 'Потрібна допомога: ';
+const explained = (title) => HELP + title.replace(LOWER, (w) => w.toLowerCase());
+
+// Названо майбутній день («завтра» теж, а «сьогодні» й «у суботу» є мало не в кожній новині) — отже, це анонс, хоч би як його озаглавили
+const isAhead = (d, said, today) => (d.end || d.start) >= today && d.vague !== 2 && !(d.vague && d.start === said);
+const hasDateAhead = (text, said, today) => findDates(text, said).some((d) => /^(?:day|range)$/.test(d.kind) && isAhead(d, said, today));
 
 // Повертає { event } або { why } — чому запис не став акцією (unread — не вдалося прочитати сторінку)
 async function toEvent(source, item, ctx) {
@@ -171,14 +209,18 @@ async function toEvent(source, item, ctx) {
   if (over > KEEP_PAST) return { why: 'давно минула' };
   if (published && !item.when && T.daysBetween(published, today) > OLD_NEWS) return { why: 'давня публікація' };
   // Відкриваємо сторінку, якщо є благодійні слова або заголовок кудись запрошує, а подія ще не минула
-  const hinted = F.charityScore(title, lead) >= 1.5;
-  const invites = !source.titleOnly && (item.must || (F.isInvite(title) && (!F.isReport(title) || F.charityScore(title, lead) > 0))) && over <= 0;
+  const hinted = F.charityScore(title, lead) + F.asksHelp(title) >= 1.5;
+  const announces = F.mayInvite(title) || (!item.when && !F.isRoutine(title) && hasDateAhead(`${title}. ${lead}`, published ? T.dayOf(published) : today, today));
+  const invites = !source.titleOnly && (item.must || (announces && (!F.isReport(title) || F.charityScore(title, lead) > 0))) && over <= 0;
   // Новину про чиюсь біду відкриваємо навмання: чи є в ній прохання допомогти, видно лише з тексту
   const guess = !item.text && !hinted && !invites && !source.titleOnly && F.isVictim(title);
-  if (!item.text && !invites && !hinted && !guess) return { why: 'немає благодійних слів' };
+  const fresh = !published || T.daysBetween(published, today) <= FRESH_NEWS;
+  const maybe = fresh && !source.titleOnly && !F.isReport(title) && F.mayHelp(title);
+  if (!item.text && !invites && !hinted && !guess && !maybe) return { why: 'немає благодійних слів' };
 
   let text = item.text || lead;
   let jars = item.jars || [];
+  let failed = null; // чому сторінку не прочитано; unread — чи варто спробувати ще раз
   if (!item.text && !source.titleOnly) {
     try {
       const page = await read(item.url);
@@ -189,7 +231,8 @@ async function toEvent(source, item, ctx) {
       if (item.retitle && page.title.length > 20 && !clearer) title = page.title;
       published = published || page.published;
     } catch (err) {
-      if (!text && !F.isCharity(title)) return { why: `сторінку не прочитано: ${err.message}`, unread: true };
+      failed = { why: `сторінку не прочитано: ${err.message}`, unread: !err.gone };
+      if (!text && !F.isCharity(title)) return failed;
     }
   }
   why = unfit(source, item, title);
@@ -197,24 +240,42 @@ async function toEvent(source, item, ctx) {
   const pay = F.accounts([text, ...jars].join('\n'));
   const transfer = pay.length > 0 || F.byTransfer(text);
   const plea = F.isPlea(text);
+  // У заголовку про благодійність ні слова — тоді дивимося, чи сказано про неї в самій новині, а не в оголошенні під нею
+  const own = item.aid || F.isNeed(title) || F.charityScore(title, lead) >= 1.5 ? text : F.withoutPromo(text);
   // Запис рубрики «Допомога» з реквізитами чи закликом — це акція, навіть якщо в заголовку лише про обстріл чи хворобу
-  const score = Math.max(F.charityScore(title, text), !item.aid ? 0 : transfer || F.isInvite(title) ? F.ENOUGH : F.charityScore('', text) + 1);
-  if (score < F.ENOUGH) return { why: `замало ознак благодійності (${score} з ${F.ENOUGH})` };
+  const score = Math.max(F.charityScore(title, own) + F.asksHelp(title), !item.aid ? 0 : transfer || F.isInvite(title) ? F.ENOUGH : F.charityScore('', text) + 1);
+  // Заголовок лише натякав — тоді в тексті має бути сказано ясніше
+  const enough = item.text || invites || hinted || guess || (F.isNeed(title) && F.isOpened(text)) ? F.ENOUGH : F.ENOUGH + 0.5;
+  if (score < enough) return { why: `замало ознак благодійності (${score} з ${enough})` };
   const all = `${title}\n${text}`;
   const money = F.isFundraiser(title) && F.isMoney(title);
   if (!source.city && !F.isPoltava(title, text) && !(asksMoney(item, title) && (money || transfer || plea) && F.isRegion(all))) return { why: 'інше місто' };
 
   const said = published ? T.dayOf(published) : today;
-  const known = item.lot || item.when || F.isInvite(title) || F.isAppeal(title) || F.isFundraiser(title) || F.isEvent(title) || F.charityScore(title) >= F.ENOUGH;
+  // Заголовок незвичний, але названо майбутній день і годину або кличуть прийти. Сесії й наради не рахуються
+  const planned = () => {
+    const all = [title, ...own.split(/\n|(?<=[.!?])\s+/)].filter((s) => !F.isRoutine(s));
+    return !F.isNeed(title) && all.some((s) => findDates(s, said).some((d) => isAhead(d, said, today) && (d.time || F.isCall(own))));
+  };
+  const known = item.lot || item.when || F.isInvite(title) || F.isAppeal(title) || F.isFundraiser(title) || F.isEvent(title) || F.isCall(title) || F.charityScore(title) >= F.ENOUGH
+    || planned();
   // У такій новині мають просити допомогти саме цим людям: реквізити внизу бувають і для редакції чи для військових
   const call = plea || (transfer && (F.isOpened(text) || !(guess || item.dated)));
   if (!known && !(call && (item.aid || F.isNeed(title)))) return { why: 'немає заклику долучитися' };
   const time = moment({ item, title, text, said, today, need: !known });
   if (!time) return { why: `без дати, оголошено давно (${said})` };
-  if (time.undated && item.dated && !(call && F.isVictim(title))) return { why: 'допис без дати' };
+  if (time.why) return { why: time.why };
+  // Блоги й канали: без дня беремо лише збори з реквізитами та акції, на які щось приносять
+  const fund = (call && F.isVictim(title)) || (transfer && F.isGoal(title));
+  if (item.dated && time.undated && !fund && !(F.isCharity(title) && (transfer || F.isNeeded(text)))) return { why: 'допис без дати' };
+  // Ні заходу, ні збору, ні заклику прийти чи принести — це новина або стаття на благодійну тему
+  const timed = !time.undated && (F.isInvite(title) || !time.start.endsWith('T00:00')); // названо день і годину
+  const clear = !known || timed || item.lot || item.when || F.isFundraiser(title) || F.isRaffle(title) || F.isEvent(title) || F.isCall(all);
+  if (!clear) return failed || { why: 'немає заклику долучитися' };
   if (T.dayOf(time.end || time.start) < T.addDays(today, time.since ? -KEEP_SINCE : time.undated && !time.closed ? -KEEP_FUND : -KEEP_PAST)) return { why: 'давно минула' };
 
-  const category = F.category(title, text, !time.undated && !time.end);
+  const name = known ? title : explained(title);
+  const category = F.category(name, text, !time.undated && !time.end);
   // Кошти переказують онлайн, а речі й кров онлайн не передаси
   const remote = money || ((transfer || plea) && (!known || (F.isFundraiser(title) && category !== 'blood' && category !== 'collect')));
   // Вулиця в новині про постраждалих — це адреса їхнього будинку чи лікарні, а не місце акції
@@ -223,7 +284,7 @@ async function toEvent(source, item, ctx) {
   return {
     event: {
       id: idOf(source, item.url),
-      title: quotes(snippet(known ? title : explained(title), 160)),
+      title: quotes(snippet(name, 160)),
       category,
       ...time,
       venue: online ? place || 'Онлайн' : place,
@@ -234,6 +295,7 @@ async function toEvent(source, item, ctx) {
       summary: F.summary(title, item.about || text),
       published: said,
       ...(pay.length && { pay }),
+      ...(F.isEvent(title) && { quoted: names(text).slice(0, 12) }),
       sources: link(source, item.url, said)
     }
   };
@@ -282,7 +344,7 @@ const plain = (s) => s.toLowerCase().replace(/[^\p{L}\d]+/gu, ' ').trim();
 const lastDay = (e) => (e.openEnded ? '9999-12-31' : T.dayOf(e.end || e.start));
 
 // Назва в лапках: «Забіг звіздарів» в одному заголовку і в описі іншої новини, хоч би в якому відмінку
-const names = (s) => (s.match(/«[^»]{4,60}»/g) || []).map((x) => x.slice(1, -1).toLowerCase().trim()).filter((x) => !/^(?:шахед|герань|дія|монобанк)/.test(x));
+const names = (s) => (s.match(/«[^»]{4,60}»|"[^"]{4,60}"|“[^”]{4,60}”/g) || []).map((x) => x.slice(1, -1).toLowerCase().trim()).filter((x) => !/^(?:шахед|герань|дія|монобанк)/.test(x));
 function mentions(a, b) {
   const text = `${b.title} ${b.summary}`.toLowerCase();
   const known = words(text);
@@ -331,6 +393,7 @@ const hourOf = (e) => (e.timeTBA || e.undated || e.start.endsWith('T00:00') ? ''
 const apart = (a, b) => Math.max(0, T.daysBetween(lastDay(a), T.dayOf(b.start)), T.daysBetween(lastDay(b), T.dayOf(a.start)));
 const near = (a, b) => apart(a, b) <= (a.undated || b.undated ? KEEP_FUND : 0);
 
+const isPost = (e) => e.sources[0].url.startsWith('https://t.me/');
 function sameEvent(a, b) {
   if (a.lot && b.lot) return a.lot === b.lot;
   if (a.sources.some((s) => b.sources.some((x) => x.url === s.url))) return true;
@@ -339,8 +402,7 @@ function sameEvent(a, b) {
   const undated = a.undated || b.undated;
   const raffles = F.isRaffle(a.title) && F.isRaffle(b.title);
   // Кілька дописів каналу про захід на ту саму годину — один захід
-  const post = (e) => e.sources[0].url.startsWith('https://t.me/');
-  const sameChannel = post(a) && post(b) && a.sources[0].title === b.sources[0].title;
+  const sameChannel = isPost(a) && isPost(b) && a.sources[0].title === b.sources[0].title;
   const until = (e) => !e.timeTBA && !e.undated && (e.end || e.start);
   if (!raffles && sameChannel && until(a) && until(a) === until(b)) return true;
 
@@ -358,17 +420,27 @@ function sameEvent(a, b) {
   const share = common / Math.max(1, Math.min(x.size, y.size));
   if (common >= 3 && share >= 0.5) return true;
   const both = (test) => test(a.title) && test(b.title);
-  const clash = (hourOf(a) && hourOf(b) && hourOf(a) !== hourOf(b)) || (a.venue && b.venue && a.venue !== b.venue);
+  const [here, there] = [a, b].map((e) => (/^(?:м\.\s*)?Полтава$/iu.test(e.venue) ? '' : e.venue)); // «Полтава» місця не уточнює
+  const otherHour = hourOf(a) && hourOf(b) && hourOf(a) !== hourOf(b);
+  const otherPlace = here && there && here !== there;
+  const clash = otherHour || otherPlace;
 
   // Допис каналу перелічує кілька тренінгів, а в афіші кожен окремо — це той самий захід
   if (common && ((a.slots || []).includes(b.start) || (b.slots || []).includes(a.start))) return true;
   // Той самий час початку й два спільні слова в назвах, або всі слова однієї назви є в описі другої новини
   const told = (one, other) => { const w = [...words(one.title)]; return w.length > 1 && w.every((x) => words(`${other.title} ${other.summary}`).has(x)); };
-  if (!raffles && both(F.isGathering) && hourOf(a) && hourOf(a) === hourOf(b) && !clash && (common >= 2 || told(a, b) || told(b, a))) return true;
-  // «26 грудня відбудеться забіг Звіздарів» і «Полтава долучилася до забігу Звіздарів»: коротша назва вся є в довшій
-  return both(F.isEvent) && share === 1 && apart(a, b) <= 10 && !clash && common >= (a.venue && b.venue ? 1 : 2);
+  // «Теплий вечір» і «Теплий квартирник» о 18:00: в обох описах та сама школа «…»
+  const inside = (e) => names(`${e.title} ${e.summary}`);
+  const alike = () => common >= 2 || told(a, b) || told(b, a) || (common && inside(a).some((n) => inside(b).includes(n)));
+  if (!raffles && both(F.isGathering) && hourOf(a) && hourOf(a) === hourOf(b) && !clash && alike()) return true;
+  // «26 грудня відбудеться забіг Звіздарів» і «Полтава долучилася до забігу Звіздарів»: коротша назва вся є в довшій.
+  // Місце можуть назвати по-різному, «Соборний майдан» і «кав’ярня «Затишок», але тоді цей заклад має бути в обох новинах
+  const named = common >= 2 && (a.quoted || []).some((n) => (b.quoted || []).includes(n));
+  return both(F.isEvent) && share === 1 && apart(a, b) <= 10 && !otherHour && (otherPlace ? named : common >= (a.venue && b.venue ? 1 : 2));
 }
-const richness = (e) => (e.closed ? 0 : 5) + (e.undated ? 0 : 4) + (e.timeTBA ? 0 : 2) + (hourOf(e) ? 1 : 0) + (e.venue ? 2 : 0) + (e.price ? 1 : 0) + (e.organizer ? 1 : 0) + (e.end ? 1 : 0);
+// За рівних умов — новина на сайті, а не допис каналу, і заголовок, до якого не довелося додавати пояснення
+const richness = (e) => (e.closed ? 0 : 5) + (e.undated ? 0 : 4) + (e.timeTBA ? 0 : 2) + (hourOf(e) ? 1 : 0) + (e.venue ? 2 : 0) + (e.price ? 1 : 0) + (e.organizer ? 1 : 0) + (e.end ? 1 : 0)
+  + (isPost(e) ? 0 : 0.5) + (e.title.startsWith(HELP) ? 0 : 0.25);
 
 // Найповніший запис лишається на картці, з решти беремо те, чого в ньому немає, і посилання
 function add(card, e) {

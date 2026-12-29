@@ -38,11 +38,16 @@ const sentences = (lines) => lines.flatMap((l) => l.split(SENTENCE)).map((s) => 
 
 const TERMS = /^(?:вхід|вартість|участь|ціна|внесок|донат\s+від|\d)/iu; // умови участі — не назва
 const HOST = /^(?:тож |тому )?(?:запрошуємо|чекаємо|приходьте|влаштовуємо|проводимо)(?!\p{L})/iu; // «Запрошуємо на тренінг…» після довгого вступу
+const SHARED = /(?<!\p{L})ділимо(?:ся|сь)\s+(?:\p{L}+\s+){0,2}збором/iu;
+const GOAL = /^(?:\d{2,3} ?\d{3}|\d+(?:[.,]\d+)?\s*(?:тис\p{L}*\.?|млн))\s*(?:грн|гривень|₴)\s+(?:на|для)\s+\p{L}/iu;
 // Зазвичай це перше речення. Якщо воно ні про що («Друзі, маємо новину!»), беремо друге чи третє, де сказано про збір.
 // Далі в дописі трапляються вже інші заклики, тому там шукаємо лише запрошення
 function headline(lines) {
   const list = sentences(lines).slice(0, 8).filter((s, i) => i < 3 || HOST.test(s));
   const value = (s, i) => F.charityScore(s) + (F.isInvite(s) || F.isAppeal(s) || F.isEvent(s) ? 1.5 : 0) + (HOST.test(s) ? 2.5 : 0) - i * 0.7 - (s.length < 25 ? 3 : 0) - (s.length > 170 ? 1.5 : 0) - (TERMS.test(s) ? 4 : 0);
+  // «Ділимося збором друзів» ні про що не каже, а поруч є рядок «250 000 грн на автівку для взводу»
+  const goal = lines.some((l) => SHARED.test(l)) && sentences(lines).slice(0, 6).find((s) => GOAL.test(s));
+  if (goal) return `Збір: ${trimEnd(goal)}`;
   const [first = ''] = list;
   if (first.length >= 25 && value(first, 0) >= 1.5) return trimEnd(first);
   const best = list.map((s, i) => [value(s, i), s]).sort((a, b) => b[0] - a[0])[0];

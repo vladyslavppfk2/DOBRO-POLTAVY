@@ -37,8 +37,11 @@ describe('Дати в тексті', () => {
     };
     for (const [text, want] of Object.entries(cases)) assert.deepEqual(all(text), [want], text);
   });
-  test('«5 та 26 грудня» — два окремі дні', () =>
-    assert.deepEqual(all('5 та 26 грудня'), ['day 2026-12-05', 'day 2026-12-26']));
+  test('«5 та 26 грудня» — два окремі дні', () => {
+    assert.deepEqual(all('5 та 26 грудня'), ['day 2026-12-05', 'day 2026-12-26']);
+    assert.deepEqual(all('5, 12 та 26 грудня о 14:00'), ['day 2026-12-05 14:00', 'day 2026-12-12 14:00', 'day 2026-12-26 14:00']);
+    assert.deepEqual(all('30 грудня та 4 січня'), ['day 2026-12-30', 'day 2027-01-04']);
+  });
   test('«завтра» і день тижня рахуються від дня публікації', () => {
     assert.deepEqual(all('завтра о 15:00'), ['day 2026-12-22 15:00']);
     assert.deepEqual(all('у суботу об 11:00'), ['day 2026-12-26 11:00']);

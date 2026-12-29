@@ -24,8 +24,10 @@ const SINCE = '(?:(?<!\\p{L})(?:з|із|зі|від|починаючи з)\\s+)'
 const PATTERNS = [
   // від 23 грудня, 14:00 до 10 січня, 11:00
   ['months', `${SINCE}?${NOT_AFTER}${D}\\s+${M}${Y}${HM}\\s*(?:–|по|до)\\s*${D}\\s+${M}${Y}${HM}`],
+  // 30 грудня та 4 січня
+  ['pair', `${NOT_AFTER}${D}\\s+${M}${Y}\\s+(?:та|і|й|або|чи)\\s+${D}\\s+${M}${Y}`],
   // 20–25 грудня; з 6 по 31 грудня; 26 та 27 грудня; 25, 26 і 27 грудня
-  ['days', `${SINCE}?${NOT_AFTER}${D}((?:\\s*,\\s*\\d{1,2})*)\\s*(–|-|по|до|та|і|й)\\s*${D}\\s+${M}${Y}`],
+  ['days', `${SINCE}?${NOT_AFTER}${D}((?:\\s*,\\s*\\d{1,2})*)\\s*(–|-|по|до|та|і|й|або|чи)\\s*${D}\\s+${M}${Y}`],
   // до 31 грудня; до неділі, 20 грудня, 18:00; до кінця грудня (місяця, року)
   ['until', `(?<!\\p{L})до\\s+(?:(?:${WEEKDAYS.map((w) => w[1]).join('|')}),?\\s+)?${D}\\s+${M}${Y}`],
   ['monthEnd', `(?<!\\p{L})до\\s+кінця\\s+(${MONTHS.join('|')}|місяця|року)(?!\\p{L})`],
@@ -86,14 +88,19 @@ function toDates(kind, m, ref) {
       const time = m[4] && hm(...m[4].split(/[:.]/));
       return start && end && start <= end ? [{ kind: 'range', start, end, time }] : [];
     }
+    case 'pair': {
+      const days = [at(m[1], m[2], m[3]), at(m[4], m[5], m[6])].filter(Boolean);
+      return days.map((day) => ({ kind: 'day', start: day, ...(days[0] < days[1] && { days }) }));
+    }
     case 'days': {
-      const listed = 2 + (m[2].match(/\d+/g) || []).length;
+      const between = m[2].match(/\d+/g) || [];
       const start = at(m[1], m[5], m[6]);
       const end = at(m[4], m[5], m[6]);
       if (!start || !end || start > end) return end ? [{ kind: 'day', start: end }] : [];
-      // «5 та 26 грудня» — це два окремі дні, а не проміжок
-      if (/^(та|і|й)$/i.test(m[3]) && T.daysBetween(start, end) >= listed) {
-        return [{ kind: 'day', start }, { kind: 'day', start: end }];
+      // «5 та 26 грудня» — це окремі дні, а не проміжок
+      if (/^(та|і|й|або|чи)$/i.test(m[3]) && T.daysBetween(start, end) >= between.length + 2) {
+        const days = [start, ...between.map((d) => at(d, m[5], m[6])).filter(Boolean), end];
+        return days.map((day) => ({ kind: 'day', start: day, days }));
       }
       return [{ kind: 'range', start, end }];
     }
@@ -150,7 +157,7 @@ function findDates(raw, ref) {
 }
 
 /* ---------- Котра з дат — дата події ---------- */
-const EVENT_WORDS = /розігр|розіграш|перемож|визнач|відбуде|запрош|провед|пройде|проход|розпоч|старту|чека|збира|трива|організ|влашт|плану|покаж|зіграють|виступ|зустріч|коли|дата|початок|з\p{L}*ди|долуч/iu;
+const EVENT_WORDS = /(?:працю|ді|прийма)\p{L}{0,2}тим|розігр|розіграш|перемож|визнач|відбуд(?:е|у)ться|запрош|провед|пройде|проход|розпоч|старту|чека|збира|трива|організ|влашт|плану|покаж|зіграють|виступ|зустріч|коли|дата|початок|з\p{L}*ди|долуч/iu;
 const REPORT_WORDS = /повідом|розпові|зазнач|йдеться|опублік|оприлюдн|написа|поділил/iu;
 const HISTORY_WORDS = /народи|загину|помер|роковин|років тому|рок[иу] тому|заснован|започатк|вперше|торік|минул/iu;
 
