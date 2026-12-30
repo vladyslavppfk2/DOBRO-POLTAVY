@@ -268,6 +268,9 @@ async function toEvent(source, item, ctx) {
   // У такій новині мають просити допомогти саме цим людям: реквізити внизу бувають і для редакції чи для військових
   const call = plea || (transfer && (F.isOpened(text) || !(guess || item.dated)));
   if (!known && !(call && (item.aid || F.isNeed(title)))) return { why: 'немає заклику долучитися' };
+  // Заголовок обіцяє вечір, а новина розповідає, що на зібране вже купили й передали, і нового дня не називає
+  const ahead = () => all.split(/\n|(?<=[.!?…])\s+/).some((s) => !F.isReport(s) && findDates(s, said).some((d) => (d.end || d.start) > said));
+  if (!item.when && !item.lot && !transfer && !plea && F.isTold(title, text) && !ahead()) return failed || { why: 'звіт про минуле' };
   const time = moment({ item, title, text, said, today, need: !known });
   if (!time) return { why: `без дати, оголошено давно (${said})` };
   if (time.why) return { why: time.why };

@@ -174,6 +174,15 @@ const isCall = (text) => JOIN.test(text) || PROCEEDS.test(text);
 // «Холодець зварили, колядки згадали»: допис про зроблене, нікуди не кличе
 const DONE = /(?<!\p{L})\p{L}{2,}[аиіїуюяєекгсзб]ли(?:ся|сь)?(?!\p{L})/u;
 const isDone = (title) => DONE.test(title) && !GOING.test(title) && !isCall(title);
+// «Від благодійного вечора до реальної допомоги»: у заголовку вечір, а новина починається зі зробленого — «передали», «придбано».
+// Якщо в ній ніде не кличуть і не говорять про майбутнє (STILL), то це звіт
+const GIVEN = W('(?:переда|нада|вруч|достав|відправ|закуп|придба|зібра)\\p{L}*но(?!\\p{L})');
+const STILL = W('запрошу|приход(?:ьте|ити)|прийти|заходьте|завіта(?:й|ти)|чека(?:ємо|тим)|відбуд(?:е|у)ться|провед(?:е|уть)(?!н)|пройд(?:е|уть)(?!н)|влаштову|стартує|почнеться|запрацює|відкри(?:ється|ються|ють)(?!\\p{L})|(?:працюва|дія|трива|продава|збира|прийма|роздава)тим|(?:працює|діє|триває)\\s+(?:щод|(?:до|з|із)\\s+\\d)|(?:о|об|з|до)\\s+\\d{1,2}[:.]\\d{2}(?!\\d)'
+  + '|вхід(?!\\p{L})|квит(?:ок|ки)|реєстраці|реєструй|записа?(?:тис|уй)|прин(?:осьте|есіть|ести)|прийма(?:ють|ємо)|долуча[йт]|(?<!(?:міг|могли|змогу)\\s+)долучит|приєдн(?:уй|атис)|допоможіть|донатьте|задонать|збираємо|збира(?:є|ють)\\s+(?:кошт|грош|реч|подарун|іграш|корм|на(?!\\p{L})|\\d)|потрібно\\s+(?:ще\\s+)?\\d|трива\\p{L}*\\s+збір|збір\\s+трива|охоч(?:і|их|ий)(?!\\s+(?:з?міг|з?могли))'
+  + '|(?:кожен|всі|усі|ви)\\s+мож(?:е|уть|ете)|можна\\s+(?:\\p{L}+\\s+){0,3}(?:прин|залиш|переда|придба|купи|здійсн|пода|взяти|обрати|допомог|підтрим)');
+const isTold = (title, text) => !GOING.test(title) && !isCall(title) && !isFundraiser(title) && !isRaffle(title) && !isReport(title) && (isEvent(title) || !isNeed(title))
+  && !STILL.test(`${title}\n${text}`)
+  && text.split(/\n|(?<=[.!?…])\s+/).filter((s) => s.length > 30).slice(0, 3).map((s) => s.replace(CLAUSE, '')).some((s) => OVER.test(s) || GIVEN.test(s));
 
 // «На фронті поранили полтавку»: про збір у заголовку ні слова, але зрозуміло, кому потрібна допомога
 const NEED = W('потріб(?:ен|на|ні)\\s+(?:\\p{L}+\\s+){0,2}(?:укол|препарат|лік(?:и|ів)(?!\\p{L})|пересадк|трансплант)|поран|травм|хвор|онко|рак(?:у|ом)?(?!\\p{L})|лейкоз|пухлин|діагноз|реабілітац|операці|протез|інсульт|ком[иі](?!\\p{L})|лікар(?:н|ень)|лікуван|реанімац|постражда|влучан|згоріл|зруйн|знищ|пошкод|без\\s+(?:житла|домівки|даху)|втрати\\p{L}+\\s+(?:\\p{L}+\\s+){0,2}(?:дім|житло|домівк|будин|квартир|кінцівк)|осироті');
@@ -356,4 +365,4 @@ function summary(title, text) {
   return snippet(lines.join(' '));
 }
 
-module.exports = { ENOUGH, charityScore, withoutPromo, isCharity, isBanned, isReport, isDigest, isAppeal, isInvite, mayInvite, mayHelp, isRoutine, isRaffle, isEvent, isGathering, isNeed, isVictim, isPlea, asksHelp, isOpened, isHeld, isFundraiser, isMoney, isPaper, isArticle, isService, isProgram, isCall, isDone, isNeeded, isGoal, isClosed, byTransfer, accounts, isPoltava, isRegion, isElsewhere, isFar, category, price, venue, labelled, knownPlace, isOnline, organizer, summary };
+module.exports = { ENOUGH, charityScore, withoutPromo, isCharity, isBanned, isReport, isDigest, isAppeal, isInvite, mayInvite, mayHelp, isRoutine, isRaffle, isEvent, isGathering, isNeed, isVictim, isPlea, asksHelp, isOpened, isHeld, isFundraiser, isMoney, isPaper, isArticle, isService, isProgram, isCall, isDone, isTold, isNeeded, isGoal, isClosed, byTransfer, accounts, isPoltava, isRegion, isElsewhere, isFar, category, price, venue, labelled, knownPlace, isOnline, organizer, summary };
